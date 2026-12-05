@@ -235,6 +235,18 @@
     </details>
     <div class="msg" id="haMsg"></div>
   </section>
+<section>
+    <h2>UniFi Protect (Kamera-Zeitstrahl)</h2>
+    <div class="hint">Für Spulen in der Daueraufnahme und die Ereignisse der Dream Machine. Lege in UniFi einen <b>eigenen lokalen Benutzer</b> an (Einstellungen → Admins &amp; Benutzer → „Nur lokaler Zugriff“, Rolle für Protect: <b>Nur ansehen</b>) und trage ihn hier ein.</div>
+    <label for="upHost">Adresse der Dream Machine</label>
+    <input id="upHost" type="url" placeholder="https://192.168.0.1" autocomplete="off">
+    <label for="upUser">Benutzername</label>
+    <input id="upUser" type="text" autocomplete="off" autocapitalize="none">
+    <label for="upPass">Passwort</label>
+    <input id="upPass" type="password" autocomplete="new-password" placeholder="leer lassen = unverändert">
+    <button id="upSave">Speichern und testen</button>
+    <div class="msg" id="upMsg"></div>
+  </section>
 <section id="devSec">
     <h2>Geräte auswählen</h2>
     <div class="hint" id="devHint">Erst Home Assistant verbinden, dann erscheinen hier deine Geräte.</div>

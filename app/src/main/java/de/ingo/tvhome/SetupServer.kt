@@ -231,6 +231,12 @@ object SetupServer {
                         json(out, 200, JSONObject().put("ok", ok).put("error", Remote.lastError)
                             .put("pair", !ok).put("atv", Remote.adbWorks == false).toString())
                     }
+                    r.path == "/api/protect" && r.method == "POST" -> {
+                        Protect.save(app, r.query["host"] ?: "", r.query["user"] ?: "", String(r.body, Charsets.UTF_8))
+                        val cams = Protect.cameras(app)
+                        json(out, 200, Protect.status(app).put("ok", cams != null).put("cameras", cams?.length() ?: 0).toString())
+                    }
+                    r.path == "/api/protect" -> json(out, 200, Protect.status(app).toString())
                     r.path == "/api/pair/start" && r.method == "POST" -> {
                         val ok = Atv.startPairing(app)
                         json(out, 200, JSONObject().put("ok", ok).put("error", Atv.lastError).toString())

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="cameras.css">
+</head>
+<body>
+<div id="stage">
+  <!-- Übersicht -->
+  <section id="ov">
+    <header class="top">
+      <div class="brand"><i>◉</i>Kameras</div>
+      <div class="chip" id="layoutBtn" data-f="head">Ansicht: Liste</div>
+      <div class="status" id="ovStatus"></div>
+      <div class="clock" id="clock1"></div>
+    </header>
+    <div id="grid"></div>
+    <aside class="panel" id="evPanel"><div class="h">Letzte Ereignisse</div><div id="evList"></div></aside>
+    <div class="hint" id="ovHint"><span><b class="key">OK</b>Kamera mit Zeitstrahl</span><span><b class="key">▶</b>Ereignisse</span><span><b class="key">↩</b>Zurück</span></div>
+  </section>
+
+  <!-- Einzelansicht mit Zeitstrahl -->
+  <section id="one" hidden>
+    <header class="top">
+      <div class="brand" id="camName">Kamera</div>
+      <span class="pill" id="modePill">● LIVE</span>
+      <span class="pill src" id="srcPill"></span>
+      <div class="status" id="oneStatus"></div>
+      <div class="clock" id="clock2"></div>
+    </header>
+    <div class="vidbox" id="vidbox">
+      <video id="vid" muted playsinline></video>
+      <img id="snapLive" alt="">
+      <img id="scrubImg" alt="">
+      <div id="scrubTime"></div>
+      <div id="busy"><div class="spin"></div></div>
+      <div id="err"></div>
+    </div>
+    <aside class="panel" id="side"><div class="h">Kameras</div><div id="camList"></div></aside>
+    <div class="panel" id="tl">
+      <div id="chips"></div>
+      <div id="thumbs"></div>
+      <div id="line"><div id="lineBar"></div><div id="lineMarks"></div><div id="lineCur"></div><div id="lineLbl"></div></div>
+    </div>
+  </section>
+</div>
+<script src="vendor/hls.min.js"></script>
+<script src="ha.js"></script>
+<script src="cameras.js"></script>
+</body>
+</html>

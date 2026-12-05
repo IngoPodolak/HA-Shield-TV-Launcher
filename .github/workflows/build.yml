@@ -30,6 +30,12 @@ jobs:
       - name: Hintergrundfotos laden
         run: bash tools/fetch_backgrounds.sh
 
+      - name: Video-Player (hls.js) laden
+        run: |
+          mkdir -p app/src/main/assets/web/vendor
+          curl -sfL https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js -o app/src/main/assets/web/vendor/hls.min.js
+          test -s app/src/main/assets/web/vendor/hls.min.js
+
       - name: APK bauen
         run: |
           set -o pipefail

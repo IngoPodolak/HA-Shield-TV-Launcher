@@ -274,4 +274,20 @@
   if (new URLSearchParams(location.search).get('tab')) start = new URLSearchParams(location.search).get('tab');
   showTab(['remote', 'design', 'setup'].includes(start) ? start : 'remote');
   loadDesign();
+
+  // ---------------- UniFi Protect
+  fetch('/api/protect?pin=' + PIN).then((r) => r.json()).then((j) => {
+    if (j.host) q('#upHost').value = j.host;
+    if (j.user) q('#upUser').value = j.user;
+    if (j.configured) q('#upMsg').textContent = 'Eingerichtet' + (j.error ? ' – ' + j.error : '');
+  }).catch(() => {});
+  q('#upSave').onclick = () => {
+    const m = q('#upMsg'); m.className = 'msg'; m.textContent = 'Verbinde mit der Dream Machine …';
+    const url = '/api/protect?pin=' + PIN + '&host=' + encodeURIComponent(q('#upHost').value.trim()) + '&user=' + encodeURIComponent(q('#upUser').value.trim());
+    fetch(url, { method: 'POST', body: q('#upPass').value }).then((r) => r.json()).then((j) => {
+      q('#upPass').value = '';
+      if (j.ok) { m.className = 'msg ok'; m.textContent = 'Verbunden – ' + j.cameras + ' Kamera(s) gefunden.'; }
+      else { m.className = 'msg err'; m.textContent = j.error || 'Verbindung fehlgeschlagen.'; }
+    }).catch(() => { m.className = 'msg err'; m.textContent = 'Der Fernseher antwortet nicht.'; });
+  };
 })();

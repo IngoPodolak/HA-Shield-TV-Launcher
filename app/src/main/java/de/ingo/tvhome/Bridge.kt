@@ -39,6 +39,8 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface fun openOverlaySettings() =
         start(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + ctx.packageName)))
 
+    @JavascriptInterface fun openCameras() = CamerasActivity.open(ctx)
+    @JavascriptInterface fun protectReady(): Boolean = Protect.configured(ctx)
     @JavascriptInterface fun openDashboard() = start(Intent(ctx, DashboardActivity::class.java))
     @JavascriptInterface fun openBeatify() { if (!BeatifyOverlay.show(ctx)) start(Intent(ctx, BeatifyActivity::class.java)) }
 

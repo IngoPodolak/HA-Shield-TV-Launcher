@@ -12,6 +12,7 @@ class TvHomeApp : Application() {
         super.onCreate()
         SetupServer.start(this)
         Notify.startNfaServer(this)
+        CamServer.start(this)
         startHaService(this)
     }
 

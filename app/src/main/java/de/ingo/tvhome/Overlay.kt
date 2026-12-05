@@ -29,9 +29,20 @@ object Overlay {
     fun canShow(ctx: Context) = Settings.canDrawOverlays(ctx)
 
     /** Fenster-Container, der die Tasten abfängt, solange das Popup sichtbar ist. */
+    /** true, solange das Klingel-Popup (nicht eine Nachricht) offen ist: OK öffnet dann den Zeitstrahl. */
+    @Volatile private var doorbell = false
+
     private class KeyCatcher(ctx: Context) : FrameLayout(ctx) {
         override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-            if (event.action == KeyEvent.ACTION_UP) remove(byUser = true)
+            if (event.action == KeyEvent.ACTION_UP) {
+                val ok = event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER
+                val bell = doorbell
+                remove(byUser = true)
+                if (ok && bell) {
+                    val cfg = Config.get(context)
+                    CamerasActivity.open(context.applicationContext, cfg.optString("cameraEntity", ""), System.currentTimeMillis() - 20_000)
+                }
+            }
             return true
         }
     }
@@ -45,6 +56,7 @@ object Overlay {
         val url = "file:///android_asset/web/popup.html?t=" + Uri.encode(title) +
             (if (cameraUrl != null) "&src=" + Uri.encode(cameraUrl) else "") + "&s=" + seconds
         open(ctx, url, seconds, frac, aspect, autoHeight = false, pos = cfg.optString("popupPos", "tr"))
+        doorbell = true
     }
 
     /** Nachricht (Text und/oder Bild). Die Höhe passt sich dem Inhalt an. */
@@ -54,6 +66,7 @@ object Overlay {
         val url = "file:///android_asset/web/popup.html?mode=msg&t=" + Uri.encode(title) + "&m=" + Uri.encode(message) +
             (if (imageFile != null) "&img=" + Uri.encode("file://$imageFile") else "") + "&s=" + seconds
         open(ctx, url, seconds, frac, if (imageFile != null) 0.75 else 0.25, autoHeight = true, pos = cfg.optString("msgPos", "tr"))
+        doorbell = false
     }
 
     private var lp: WindowManager.LayoutParams? = null
