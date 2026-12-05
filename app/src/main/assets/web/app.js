@@ -11,7 +11,7 @@
     smart: 'on', camPreview: 'live', appliances: 'on',
     popupEnabled: true, popupPos: 'tr', popupSize: 'm', popupSeconds: 30, popupCam: 'live', camAspect: '4:3', ringPlayback: 'resume',
     dashPath: 'lovelace', dashTitle: 'Übersicht', dashMode: 'view', dashZoom: 75,
-    msgEnabled: true, msgSeconds: 15, msgPos: 'tr', msgSize: 'm', dashSidebar: 'hide', dashTile: 'on', beatTile: 'on', camTile: 'on', camLayout: 'list', beatZoom: 100,
+    msgEnabled: true, msgSeconds: 15, msgPos: 'tr', msgSize: 'm', dashSidebar: 'hide', dashTile: 'on', beatTile: 'on', camTile: 'on', camTop: 'on', camLayout: 'list', beatZoom: 100,
     cinemaEnabled: true, cinemaLights: [], cinemaOffDelay: 3, cinemaOnDelay: 3,
     favorites: [],
     haHost: '192.168.0.5', haPort: 80,
@@ -84,6 +84,7 @@
     { act: 'dashopen', label: 'Dashboard öffnen', icon: 'dash', value: () => '' },
     { section: 'Kameras' },
     { key: 'camTile', label: 'Kachel im Dock', opts: [['on', 'Anzeigen'], ['off', 'Ausblenden']] },
+    { key: 'camTop', label: 'Symbol oben rechts', opts: [['on', 'Anzeigen'], ['off', 'Ausblenden']] },
     { key: 'camLayout', label: 'Übersicht', opts: [['list', 'Kameras + Ereignisse'], ['grid', 'Nur Kameras']] },
     { act: 'none', label: 'UniFi Protect (Zeitstrahl)', value: () => (Android.protectReady && Android.protectReady() ? 'eingerichtet' : 'am Handy unter „Einrichtung“ eintragen') },
     { act: 'camopen', label: 'Kameras öffnen', icon: 'camera', value: () => '' },
@@ -175,6 +176,8 @@
 
   // ------------------------------------------------------------------ Darstellung anwenden
   function applyCfg() {
+    const camBtn = document.querySelector('#topicons [data-act=cams]');
+    if (camBtn) camBtn.style.display = cfg.camTop === 'off' ? 'none' : '';
     const b = document.body;
     const keep = Array.from(b.classList).filter((c) => c === 'art' || c.startsWith('artclock-'));
     b.className = '';
@@ -1137,10 +1140,10 @@
 
   // ------------------------------------------------------------------ Start
   function init() {
-    document.querySelectorAll('#topicons .iconbtn').forEach((b) => (b.innerHTML = ICON[{ allapps: 'grid', art: 'art', dash: 'dash' }[b.dataset.act] || 'gear']));
+    document.querySelectorAll('#topicons .iconbtn').forEach((b) => (b.innerHTML = ICON[{ allapps: 'grid', art: 'art', dash: 'dash', cams: 'camera' }[b.dataset.act] || 'gear']));
     document.querySelectorAll('[data-act]').forEach((b) => {
       const a = b.dataset.act;
-      b._act = () => (a === 'dash' ? Android.openDashboard() : a === 'art' ? enterArt() : a === 'allapps' ? openAllApps() : openSettings());
+      b._act = () => (a === 'dash' ? Android.openDashboard() : a === 'cams' ? Android.openCameras() : a === 'art' ? enterArt() : a === 'allapps' ? openAllApps() : openSettings());
     });
     loadCfg(); applyCfg();
     if (needAddressMigration) saveCfg({ haHost: cfg.haHost, haPort: cfg.haPort, haUrl: buildUrl(cfg.haHost, cfg.haPort),
