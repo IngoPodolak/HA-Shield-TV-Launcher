@@ -29,12 +29,20 @@
   };
 
   // ------------------------------------------------------------------ Hilfen
+  // Bildschirmgröße in CSS-Pixeln (WebView meldet innerWidth je nach Gerät in echten Pixeln – daher clientWidth)
+  function vw() { return document.documentElement.clientWidth || window.innerWidth; }
+  function vh() { return document.documentElement.clientHeight || window.innerHeight; }
+  /** Echte Bildschirmauflösung: 4K-Fernseher bekommen mehr Kameras und schärfere Bilder. */
+  const PHYS_W = Math.round((window.screen.width || vw()) * (window.devicePixelRatio || 1));
+  const IS_4K = PHYS_W >= 3000;
+  const MAX_CAMS = IS_4K ? 16 : 8;
+  const IMG_K = IS_4K ? 2 : 1;
   function fit() {
-    const s = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+    const s = Math.min(vw() / 1920, vh() / 1080);
     const st = $('stage');
     st.style.transform = 'scale(' + s + ')';
-    st.style.left = Math.round((window.innerWidth - 1920 * s) / 2) + 'px';
-    st.style.top = Math.round((window.innerHeight - 1080 * s) / 2) + 'px';
+    st.style.left = Math.round((vw() - 1920 * s) / 2) + 'px';
+    st.style.top = Math.round((vh() - 1080 * s) / 2) + 'px';
   }
   window.addEventListener('resize', fit);
   const startOfDay = (t) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
@@ -120,7 +128,7 @@
       if (m) { m.reolink = r; m.dup = true; }
       else cams.push({ key: 'r_' + c.entity, name: c.name, protectId: null, mac: c.mac, host: c.host, smart: [], upEntity: null, reolink: r, connected: true });
     });
-    S.cams = cams.slice(0, 8);
+    S.cams = cams.slice(0, MAX_CAMS);
 
     // Reolink-Aufnahmen: Einstieg je Kamera im Medienbrowser suchen
     if (S.cams.some((c) => c.reolink)) {
@@ -238,9 +246,15 @@
   function gridRect() {
     return S.layout === 'list' ? { x: 0, y: 0, w: 1246, h: 900 } : { x: 0, y: 0, w: 1808, h: 900 };
   }
+  /** Spalten/Zeilen so wählen, dass die Bilder (16:9) möglichst groß werden. */
   function gridDims(n) {
-    if (S.layout === 'list') return n <= 1 ? [1, 1] : n === 2 ? [1, 2] : n <= 4 ? [2, 2] : n <= 6 ? [2, 3] : [2, 4];
-    return n <= 1 ? [1, 1] : n === 2 ? [2, 1] : n <= 4 ? [2, 2] : n <= 6 ? [3, 2] : [4, 2];
+    const R = gridRect(); let best = [1, 1]; let bw = 0;
+    for (let c = 1; c <= Math.max(1, n); c++) {
+      const r = Math.ceil(n / c);
+      const w = Math.min((R.w - 20 * (c - 1)) / c, ((R.h - 20 * (r - 1)) / r) * 16 / 9);
+      if (w > bw + 1) { bw = w; best = [c, r]; }
+    }
+    return best;
   }
 
   function renderOverview() {
@@ -266,7 +280,7 @@
       t.appendChild(el('div', 'cap', '<b>' + esc(cam.name) + '</b><span>' + (last ? esc(TYPES[last.type][0]) + ' · ' + ago(last.start) : '') + '</span>'));
       t.dataset.i = i;
       cam._img = img;
-      swapImg(img, tileUrl(cam, w > 900 ? 960 : 640));
+      swapImg(img, tileUrl(cam, Math.min(1920, (w > 900 ? 960 : 640) * IMG_K)));
       g.appendChild(t);
     });
     renderEvList();
@@ -336,8 +350,8 @@
   function startSnaps() {
     clearInterval(snapTimer);
     snapTimer = setInterval(() => {
-      if (S.view === 'ov') S.cams.forEach((c) => c._img && swapImg(c._img, tileUrl(c, S.cams.length <= 2 ? 960 : 640)));
-      else if (S.view === 'one' && S.live && S.snapLive) swapImg($('snapLive'), tileUrl(S.cam, 1280));
+      if (S.view === 'ov') S.cams.forEach((c) => c._img && swapImg(c._img, tileUrl(c, (S.cams.length <= 2 ? 960 : 640) * IMG_K)));
+      else if (S.view === 'one' && S.live && S.snapLive) swapImg($('snapLive'), tileUrl(S.cam, 1280 * IMG_K));
     }, 2000);
   }
 
@@ -382,7 +396,7 @@
         if (r && r.url) { playHls((/^https?:/.test(r.url) ? '' : HA.url) + r.url); renderTimeline(); return; }
       } catch (e) { /* Ausweichen auf Einzelbilder */ }
     }
-    S.snapLive = true; const img = $('snapLive'); img.style.display = 'block'; swapImg(img, tileUrl(S.cam, 1280)); busy(false);
+    S.snapLive = true; const img = $('snapLive'); img.style.display = 'block'; swapImg(img, tileUrl(S.cam, 1280 * IMG_K)); busy(false);
     renderTimeline();
   }
 
@@ -593,7 +607,7 @@
     clearTimeout(previewT);
     previewT = setTimeout(() => {
       let u = '';
-      if (S.src === 'unifi' && S.cam.protectId && S.protectOk) u = P + '/p/snap?w=960&cam=' + S.cam.protectId + '&ts=' + Math.floor(S.cursor);
+      if (S.src === 'unifi' && S.cam.protectId && S.protectOk) u = P + '/p/snap?w=' + (960 * IMG_K) + '&cam=' + S.cam.protectId + '&ts=' + Math.floor(S.cursor);
       else {
         const f = ((S.reolinkFiles[S.cam.key + '|' + S.day] || { files: [] }).files).reduce((best, x) => (!best || Math.abs(x.start - S.cursor) < Math.abs(best.start - S.cursor) ? x : best), null);
         if (f && f.thumb) u = P + '/h/img?path=' + encodeURIComponent(f.thumb);
@@ -706,7 +720,8 @@
     setInterval(() => { HA.listStates().then((l) => l.forEach((x) => { HA.states[x.entity_id] = x; })).catch(() => {}); }, 120000);
   }
 
-  fit(); tick(); setInterval(tick, 10000);
+  fit(); window.addEventListener('load', fit); setTimeout(fit, 300); setTimeout(fit, 1500);
+  tick(); setInterval(tick, 10000);
   HA.onChange(() => { ovStatus(); if (HA.connected) start(); else if (!started) renderOverview(); });
   HA.configure([cfg.haUrl].concat(cfg.haUrlAlt || []), cfg.haToken, []);
   renderOverview(); ovStatus();
