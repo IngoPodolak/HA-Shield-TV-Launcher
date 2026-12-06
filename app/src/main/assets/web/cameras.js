@@ -458,6 +458,7 @@
     if (src === 'reolink' && cam.reolink && !(cam.protectId && S.protectOk)) S.src = 'reolink';
     S.day = startOfDay(t || Date.now()); S.cursor = t || Date.now(); S.zoom = t ? 2 : 0;
     S.one = { row: 'line', chip: 0, thumb: -1, side: S.cams.indexOf(cam) };
+    S.userZoom = false;
     renderSide(); renderChips(); updatePills();
     S.dayEvents = []; renderTimeline();
     loadDayEvents();
@@ -602,7 +603,7 @@
   let previewT = null; let commitT = null;
   function hideScrub() { $('scrubImg').style.display = 'none'; $('scrubTime').style.display = 'none'; }
   function showPreview() {
-    $('scrubTime').textContent = (S.day === startOfDay(Date.now()) ? '' : dayLabel(S.day) + ' · ') + hms(S.cursor);
+    $('scrubTime').textContent = (S.day === startOfDay(Date.now()) ? '' : dayLabel(S.day) + ' · ') + hms(S.cursor) + (S.stepTxt ? '   ' + S.stepTxt : '');
     $('scrubTime').style.display = 'block';
     clearTimeout(previewT);
     previewT = setTimeout(() => {
@@ -615,12 +616,28 @@
       if (u) { const im = $('scrubImg'); const n = new Image(); n.onload = () => { if (S.scrubbing) { im.src = u; im.style.display = 'block'; } }; n.src = u; }
     }, 160);
   }
+  /** Spulen wie in der UniFi-App: erst fein, schneller bei schnellem Drücken oder Gedrückthalten. */
+  const STEPS = [5e3, 1e4, 3e4, 6e4, 3e5, 9e5, 18e5];
+  const stepLabel = (ms) => (ms < 6e4 ? ms / 1000 + ' s' : ms / 6e4 + ' Min');
   function scrub(dir, repeat) {
-    if (!S.scrubbing) { S.scrubbing = true; try { vid.pause(); } catch (e) {} if (S.live) { S.live = false; S.cursor = Date.now(); } }
-    S.rep = repeat ? (S.rep || 0) + 1 : 0;
-    const span = ZOOMS[S.zoom][1];
-    const step = (span / 48) * Math.min(8, 1 + S.rep / 6);
-    S.cursor = Math.max(S.day, Math.min(Math.min(S.day + DAY, Date.now()), S.cursor + dir * step));
+    const now = Date.now();
+    if (!S.scrubbing) { S.scrubbing = true; try { vid.pause(); } catch (e) {} if (S.live) { S.live = false; S.cursor = now; } S.combo = 0; }
+    let lvl;
+    if (repeat) {
+      S.rep = (S.rep || 0) + 1;
+      lvl = Math.min(STEPS.length - 1, 1 + Math.floor(S.rep / 8));
+    } else {
+      S.rep = 0;
+      S.combo = (S.lastDir === dir && now - (S.lastPress || 0) < 600) ? (S.combo || 0) + 1 : 0;
+      lvl = Math.min(STEPS.length - 1, Math.floor(S.combo / 2));
+    }
+    S.lastDir = dir; S.lastPress = now;
+    const step = STEPS[lvl];
+    S.stepTxt = (dir < 0 ? '◀◀ ' : '▶▶ ') + stepLabel(step);
+    S.cursor = Math.max(S.day, Math.min(Math.min(S.day + DAY, now), S.cursor + dir * step));
+    // Zeitstrahl-Ausschnitt passend mitführen, damit der Zeiger sichtbar bleibt
+    const want = step <= 1e4 ? 3 : step <= 6e4 ? 2 : step <= 3e5 ? 1 : 0;
+    if (S.zoom < want && !S.userZoom) { S.zoom = want; renderChips(); }
     renderTimeline(); showPreview();
     clearTimeout(commitT);
     commitT = setTimeout(commitScrub, 1100);
@@ -635,7 +652,7 @@
   function chipAction(id) {
     if (id === 'live') { S.day = startOfDay(Date.now()); renderChips(); loadDayEvents(); playLive(); }
     else if (id.startsWith('src_')) { S.src = id.slice(4); renderChips(); renderTimeline(); if (S.live) playLive(); else playAt(S.cursor); if (S.src === 'reolink') reolinkFiles(S.cam, S.day).then(() => renderTimeline()); }
-    else if (id.startsWith('zoom_')) { S.zoom = +id.slice(5); renderChips(); renderTimeline(); }
+    else if (id.startsWith('zoom_')) { S.zoom = +id.slice(5); S.userZoom = true; renderChips(); renderTimeline(); }
     else if (id === 'prev' || id === 'next') {
       const nd = S.day + (id === 'prev' ? -DAY : DAY);
       if (nd > startOfDay(Date.now())) return;
