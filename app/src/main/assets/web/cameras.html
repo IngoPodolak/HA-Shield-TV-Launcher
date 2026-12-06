@@ -20,29 +20,29 @@
     <div class="hint" id="ovHint"><span><b class="key">OK</b>Kamera mit Zeitstrahl</span><span><b class="key">▶</b>Ereignisse</span><span><b class="key">↩</b>Zurück</span></div>
   </section>
 
-  <!-- Einzelansicht mit Zeitstrahl -->
+  <!-- Einzelansicht: Video im Vollbild, Zeitstrahl senkrecht rechts im Bild (wie UniFi Protect) -->
   <section id="one" hidden>
-    <header class="top">
-      <div class="brand" id="camName">Kamera</div>
-      <span class="pill" id="modePill">● LIVE</span>
-      <span class="pill src" id="srcPill"></span>
-      <div class="status" id="oneStatus"></div>
-      <div class="clock" id="clock2"></div>
-    </header>
     <div class="vidbox" id="vidbox">
       <video id="vid" muted playsinline></video>
       <img id="snapLive" alt="">
-      <img id="scrubImg" alt="">
-      <div id="scrubTime"></div>
       <div id="busy"><div class="spin"></div></div>
       <div id="err"></div>
     </div>
-    <aside class="panel" id="side"><div class="h">Kameras</div><div id="camList"></div></aside>
-    <div class="panel" id="tl">
-      <div id="chips"></div>
-      <div id="thumbs"></div>
-      <div id="line"><div id="lineBar"></div><div id="lineMarks"></div><div id="lineCur"></div><div id="lineLbl"></div></div>
-    </div>
+    <div id="shadeTop"></div>
+    <div id="shadeRight"></div>
+    <header class="top" id="oneHead">
+      <div class="brand" id="camName">Kamera</div>
+      <span class="pill" id="modePill">● LIVE</span>
+      <span class="pill src" id="srcPill"></span>
+    </header>
+    <div id="chips"></div>
+    <div id="cards"></div>
+    <svg id="links"></svg>
+    <div id="strip"><div id="lineBar"></div><div id="lineMarks"></div><div id="lineLbl"></div></div>
+    <div id="playhead"></div>
+    <div id="bubble"></div>
+    <div id="preview"><img id="scrubImg" alt=""><div id="scrubTime"></div></div>
+    <div class="hint" id="oneHint"><span><b class="key">▲▼</b>Spulen (schneller: öfter drücken/halten)</span><span><b class="key">◀</b>Ereignisse</span><span><b class="key">OK</b>Abspielen/Pause</span></div>
   </section>
 </div>
 <script src="vendor/hls.min.js"></script>
