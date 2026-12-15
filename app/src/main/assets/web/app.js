@@ -1018,8 +1018,8 @@
       smartEls.camImg.parentNode.insertBefore(v, smartEls.camImg.nextSibling);
       camHls = playHlsInto(v, url, () => {
         camVidOk = true; v.classList.add('on');
-        if (smartEls.camImg) { smartEls.camImg.src = ''; camUrlSet = 'video'; } // Bild-Stream beenden
-      }, () => { const e = camVidEnt; stopCamVideo(); camVidEnt = e; camUrlSet = ''; updateCam(); }); // zurück zum Bild-Stream
+        if (smartEls.camImg) { smartEls.camImg.removeAttribute('src'); smartEls.camImg.style.visibility = 'hidden'; camUrlSet = 'video'; } // Bild-Stream beenden
+      }, () => { const e = camVidEnt; stopCamVideo(); camVidEnt = e; camUrlSet = ''; if (smartEls.camImg) smartEls.camImg.style.visibility = ''; updateCam(); }); // zurück zum Bild-Stream
     }).catch(() => {});
   }
   function updateCam() {
@@ -1049,7 +1049,12 @@
         if (!u || !wrap.isConnected) return;
         const v = h('video', { muted: true, playsinline: true, autoplay: true, poster: BLANK_POSTER, class: 'camvid' }); v.muted = true;
         wrap.appendChild(v);
-        const hl = playHlsInto(v, u, () => { v.classList.add('on'); img.src = ''; }, () => { v.remove(); });
+        const hl = playHlsInto(v, u, () => {
+          v.classList.add('on'); img.style.visibility = 'hidden';
+          // Auflösung anzeigen, damit man sieht, welcher Stream läuft
+          const rs = h('span', { class: 'res', text: v.videoWidth ? v.videoWidth + ' × ' + v.videoHeight + ' · Live-Video' : 'Live-Video' });
+          wrap.appendChild(rs);
+        }, () => { v.remove(); });
         const mo = new MutationObserver(() => { if (!wrap.isConnected) { try { hl && hl.destroy(); } catch (e) {} mo.disconnect(); } });
         mo.observe(document.body, { childList: true, subtree: true });
       }).catch(() => {});
