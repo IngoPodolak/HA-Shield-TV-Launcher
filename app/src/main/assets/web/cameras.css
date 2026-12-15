@@ -27,6 +27,8 @@ section { position: absolute; inset: 0; }
 #grid { position: absolute; left: 56px; top: 104px; }
 .tile { position: absolute; border-radius: 20px; overflow: hidden; background: #000; }
 .tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tile .ovvid { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .4s ease; }
+.tile .ovvid.on { opacity: 1; }
 .tile .cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 16px 20px; background: linear-gradient(transparent, rgba(0,0,0,.85)); display: flex; align-items: flex-end; gap: 12px; }
 .tile .cap b { font-size: 25px; white-space: nowrap; }
 .tile .cap span { font-size: 17px; color: #b9c0c9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -281,9 +281,10 @@
       t.appendChild(el('div', 'cap', '<b>' + esc(cam.name) + '</b><span>' + (last ? esc(TYPES[last.type][0]) + ' · ' + ago(last.start) : '') + '</span>'));
       t.dataset.i = i;
       cam._img = img;
-      swapImg(img, tileUrl(cam, Math.min(1920, (w > 900 ? 960 : 640) * IMG_K)));
+      swapImg(img, tileUrl(cam, Math.min(1920, Math.round(w * IMG_K))));
       g.appendChild(t);
     });
+    startOvVideos();
     renderEvList();
     ovFocus();
   }
@@ -351,10 +352,40 @@
     if (S.view === 'ov') { renderEvList(); ovFocus(); S.cams.forEach((cam, i) => { const t = $('grid').children[i]; const last = S.events.find((e) => e.cam === cam); if (t && last) t.querySelector('.cap span').textContent = TYPES[last.type][0] + ' · ' + ago(last.start); }); }
   }
 
+  // Übersicht als echtes Live-Video (beste Auflösung), solange es höchstens 4 Kameras sind; sonst Standbilder.
+  const OV = new Map();
+  function camEntities(cam) {
+    const u = cam.upEntity ? (cam.upAlts || [cam.upEntity]) : [];
+    const r = cam.reolink ? (cam.reolink.alts || [cam.reolink.entity]) : [];
+    return u.length ? u : r;
+  }
+  function stopOvVideos() {
+    OV.forEach((o, cam) => { try { o.hls && o.hls.destroy(); } catch (e) {} try { o.v.pause(); o.v.removeAttribute('src'); o.v.load(); } catch (e) {} o.v.remove(); cam._vidOk = false; });
+    OV.clear();
+  }
+  function startOvVideos() {
+    stopOvVideos();
+    if (S.view !== 'ov' || S.cams.length > 4 || !(window.Hls && window.Hls.isSupported())) return;
+    S.cams.forEach((cam) => {
+      const ents = camEntities(cam); if (!ents.length || !cam._img) return;
+      const tile = cam._img.parentNode;
+      const v = el('video', 'ovvid'); v.muted = true; v.setAttribute('playsinline', ''); v.poster = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+      tile.insertBefore(v, cam._img.nextSibling);
+      const o = { v, hls: null }; OV.set(cam, o);
+      HA.cmd({ type: 'camera/stream', entity_id: ents[0] }).then((r) => {
+        if (OV.get(cam) !== o || !r || !r.url) return;
+        const hl = new window.Hls({ liveSyncDurationCount: 2, maxBufferLength: 8, enableWorker: true }); o.hls = hl;
+        hl.loadSource((/^https?:/.test(r.url) ? '' : HA.url) + r.url); hl.attachMedia(v);
+        hl.on(window.Hls.Events.MANIFEST_PARSED, () => { if (hl.levels && hl.levels.length) hl.currentLevel = hl.levels.length - 1; v.play().catch(() => {}); });
+        hl.on(window.Hls.Events.ERROR, (e, d) => { if (d && d.fatal) { try { hl.destroy(); } catch (x) {} v.remove(); cam._vidOk = false; OV.delete(cam); } });
+        v.onplaying = () => { v.classList.add('on'); cam._vidOk = true; };
+      }).catch(() => {});
+    });
+  }
   function startSnaps() {
     clearInterval(snapTimer);
     snapTimer = setInterval(() => {
-      if (S.view === 'ov') S.cams.forEach((c) => c._img && swapImg(c._img, tileUrl(c, (S.cams.length <= 2 ? 960 : 640) * IMG_K)));
+      if (S.view === 'ov') S.cams.forEach((c) => c._img && !c._vidOk && swapImg(c._img, tileUrl(c, Math.min(1920, Math.round((c._img.clientWidth || 640) * IMG_K)))));
       else if (S.view === 'one' && S.live && S.snapLive) swapImg($('snapLive'), tileUrl(S.cam, 1280 * IMG_K));
     }, 2000);
   }
@@ -482,6 +513,7 @@
   }
 
   async function openOne(cam, t, src) {
+    stopOvVideos();
     S.view = 'one'; S.cam = cam;
     $('ov').hidden = true; $('one').hidden = false;
     $('camName').textContent = cam.name;
@@ -763,6 +795,7 @@
   const E = { list: [], days: 0, filter: 'all', cam: null, zone: 'grid', h: 0, i: 0, rows: [], loading: false, scroll: 0 };
   const durTxt = (e) => { const d = Math.max(1, Math.round((e.end - e.start) / 1000)); return Math.floor(d / 60) + ':' + pad(d % 60); };
   function openEvents(cam) {
+    stopOvVideos();
     if (S.view === 'one') { stopVideo(); hideScrub(); $('one').hidden = true; }
     $('ov').hidden = true; $('evs').hidden = false; S.view = 'ev';
     E.cam = cam; E.filter = 'all'; E.zone = 'grid'; E.i = 0; E.h = 0; E.scroll = 0; E.list = []; E.days = 0;
@@ -888,8 +921,8 @@
     if (S.view === 'ev') { if (E.zone === 'head') { E.zone = 'grid'; evFocus(); } else closeEvents(); return true; }
     return false;
   };
-  window.camPause = function () { stopVideo(); clearInterval(snapTimer); };
-  window.camResume = function () { startSnaps(); if (S.view === 'one') { if (S.live) playLive(); else playAt(S.cursor); } };
+  window.camPause = function () { stopVideo(); stopOvVideos(); clearInterval(snapTimer); };
+  window.camResume = function () { startSnaps(); if (S.view === 'ov') startOvVideos(); if (S.view === 'one') { if (S.live) playLive(); else playAt(S.cursor); } };
 
   // ------------------------------------------------------------------ Start
   let started = false;

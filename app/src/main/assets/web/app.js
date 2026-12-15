@@ -1022,6 +1022,19 @@
       }, () => { const e = camVidEnt; stopCamVideo(); camVidEnt = e; camUrlSet = ''; if (smartEls.camImg) smartEls.camImg.style.visibility = ''; updateCam(); }); // zurück zum Bild-Stream
     }).catch(() => {});
   }
+  // Wächter: bleibt das Video hängen (Netz, Home Assistant neu gestartet …), sofort wieder das Bild zeigen und neu verbinden.
+  let camLastT = -1, camStall = 0;
+  setInterval(() => {
+    if (!camVid || !camVidOk || paused) { camStall = 0; return; }
+    const t = camVid.currentTime;
+    if (t === camLastT || camVid.paused || camVid.readyState < 2) camStall++; else camStall = 0;
+    camLastT = t;
+    if (camStall >= 2) {
+      camStall = 0; stopCamVideo(); camUrlSet = '';
+      if (smartEls && smartEls.camImg) smartEls.camImg.style.visibility = '';
+      updateCam();
+    }
+  }, 4000);
   function updateCam() {
     if (!smartEls || !smartEls.camImg) return;
     if (paused) { stopCamVideo(); if (camUrlSet) { smartEls.camImg.src = ''; camUrlSet = ''; } return; }
