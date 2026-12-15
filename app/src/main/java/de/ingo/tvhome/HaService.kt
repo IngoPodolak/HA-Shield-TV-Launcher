@@ -153,8 +153,11 @@ class HaService : Service() {
             val cam = cfg.optString("cameraEntity", "")
             Media.pauseIfPlaying(ctx)
             Thread {
-                val camUrl = if (cam.isNotEmpty()) Ha.cameraUrl(ctx, cam, cfg.optString("popupCam", "live") == "live") else null
-                Overlay.show(ctx, camUrl, cfg.optString("popupTitle", "Es klingelt an der Haustür"))
+                val live = cfg.optString("popupCam", "live") == "live"
+                val camUrl = if (cam.isNotEmpty()) Ha.cameraUrl(ctx, cam, live) else null
+                // Flüssiges Live-Video in voller Auflösung; der Bild-Stream dient nur als Platzhalter/Notlösung.
+                val hls = if (cam.isNotEmpty() && live) Ha.streamUrl(ctx, Ha.bestCamera(ctx, cam)) else null
+                Overlay.show(ctx, camUrl, cfg.optString("popupTitle", "Es klingelt an der Haustür"), hls)
             }.start()
         }
     }

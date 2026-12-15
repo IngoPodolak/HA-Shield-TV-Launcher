@@ -951,7 +951,7 @@
     const box = $('#smart');
     const key = [cfg.cameraEntity, cfg.lightEntity, cfg.fanEntity, cfg.camPreview].join('|');
     if (force || key !== smartKey || !smartEls) {
-      smartKey = key; box.innerHTML = ''; smartEls = {}; camUrlSet = '';
+      stopCamVideo(); smartKey = key; box.innerHTML = ''; smartEls = {}; camUrlSet = '';
       if (cfg.cameraEntity && cfg.camPreview !== 'off') {
         const img = h('img', { alt: '' });
         img.onerror = () => { camUrlSet = ''; };
@@ -988,10 +988,45 @@
     }
     updateCam();
   }
+  // ---- Live-Video (HLS) für die Kamera-Kachel; der Bild-Stream bleibt nur als Notlösung.
+  let camVid = null, camHls = null, camVidEnt = '', camVidOk = false;
+  const BLANK_POSTER = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+  function playHlsInto(video, url, onOk, onFail) {
+    let hls = null;
+    if (window.Hls && window.Hls.isSupported()) {
+      hls = new window.Hls({ liveSyncDurationCount: 2, maxBufferLength: 10, enableWorker: true });
+      hls.loadSource(url); hls.attachMedia(video);
+      hls.on(window.Hls.Events.MANIFEST_PARSED, () => { if (hls.levels && hls.levels.length) hls.currentLevel = hls.levels.length - 1; video.play().catch(() => {}); });
+      hls.on(window.Hls.Events.ERROR, (e, d) => { if (d && d.fatal) onFail(); });
+    } else { video.src = url; video.onerror = onFail; video.play().catch(() => {}); }
+    video.onplaying = onOk;
+    return hls;
+  }
+  function stopCamVideo() {
+    if (camHls) { try { camHls.destroy(); } catch (e) {} camHls = null; }
+    if (camVid) { try { camVid.pause(); camVid.removeAttribute('src'); camVid.load(); } catch (e) {} camVid.remove(); camVid = null; }
+    camVidEnt = ''; camVidOk = false;
+  }
+  function startCamVideo() {
+    const ent = HA.bestCamera(cfg.cameraEntity);
+    if (!ent || camVidEnt === ent || !HA.connected || !HA.streamUrl) return;
+    stopCamVideo(); camVidEnt = ent;
+    HA.streamUrl(ent).then((url) => {
+      if (!url || camVidEnt !== ent || !smartEls || !smartEls.camImg) return;
+      const v = h('video', { muted: true, playsinline: true, autoplay: true, poster: BLANK_POSTER, class: 'camvid' });
+      v.muted = true; camVid = v;
+      smartEls.camImg.parentNode.insertBefore(v, smartEls.camImg.nextSibling);
+      camHls = playHlsInto(v, url, () => {
+        camVidOk = true; v.classList.add('on');
+        if (smartEls.camImg) { smartEls.camImg.src = ''; camUrlSet = 'video'; } // Bild-Stream beenden
+      }, () => { const e = camVidEnt; stopCamVideo(); camVidEnt = e; camUrlSet = ''; updateCam(); }); // zurück zum Bild-Stream
+    }).catch(() => {});
+  }
   function updateCam() {
     if (!smartEls || !smartEls.camImg) return;
-    if (paused) { if (camUrlSet) { smartEls.camImg.src = ''; camUrlSet = ''; } return; }
+    if (paused) { stopCamVideo(); if (camUrlSet) { smartEls.camImg.src = ''; camUrlSet = ''; } return; }
     const live = cfg.camPreview === 'live';
+    if (live) { startCamVideo(); if (camVidOk) return; }
     const url = HA.cameraUrl(cfg.cameraEntity, live);
     if (!url) return;
     if (live) { if (url !== camUrlSet) { smartEls.camImg.src = url; camUrlSet = url; } }
@@ -1007,9 +1042,21 @@
 
   function openCamera() {
     const url = HA.cameraUrl(cfg.cameraEntity, true);
+    const img = url ? h('img', { src: url }) : null;
+    const wrap = h('div', { class: 'camwrap' }, img ? [img] : [h('div', { text: 'Kein Kamerabild – ist Home Assistant verbunden?' })]);
+    if (img && HA.streamUrl) {
+      HA.streamUrl(HA.bestCamera(cfg.cameraEntity)).then((u) => {
+        if (!u || !wrap.isConnected) return;
+        const v = h('video', { muted: true, playsinline: true, autoplay: true, poster: BLANK_POSTER, class: 'camvid' }); v.muted = true;
+        wrap.appendChild(v);
+        const hl = playHlsInto(v, u, () => { v.classList.add('on'); img.src = ''; }, () => { v.remove(); });
+        const mo = new MutationObserver(() => { if (!wrap.isConnected) { try { hl && hl.destroy(); } catch (e) {} mo.disconnect(); } });
+        mo.observe(document.body, { childList: true, subtree: true });
+      }).catch(() => {});
+    }
     openModal(h('div', { class: 'sheet camfull' }, [
       h('h2', {}, [icon('camera'), cfg.cameraName || 'Haustür']),
-      url ? h('img', { src: url }) : h('div', { text: 'Kein Kamerabild – ist Home Assistant verbunden?' }),
+      wrap,
       h('div', { class: 'btn', 'data-f': true, style: 'margin-top:1vw;align-self:flex-start', _act: closeModal }, ['Schließen'])
     ]));
   }

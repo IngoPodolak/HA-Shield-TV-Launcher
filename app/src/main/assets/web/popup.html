@@ -21,6 +21,8 @@
   .hint { position: absolute; right: 10px; bottom: 12px; z-index: 1; font-size: 12px; padding: 3px 9px; border-radius: 99px; background: rgba(0,0,0,.5); color: rgba(255,255,255,.8); }
   .cam { flex: 1; min-height: 0; background: #000; position: relative; }
   .cam img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
+  .cam .vid { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; transition: opacity .4s; }
+  .cam .vid.on { opacity: 1; }
   .cam .none { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; opacity: .6; font-size: 15px; }
   .live { position: absolute; left: 10px; top: 10px; display: flex; align-items: center; gap: 6px; background: rgba(0,0,0,.5); font-size: 12px; padding: 3px 9px; border-radius: 99px; }
   .live i { width: 7px; height: 7px; border-radius: 50%; background: #ff5a4f; }
@@ -56,6 +58,7 @@
     <div class="mbar" id="mbar"></div>
   </div>
 </div>
+<script src="vendor/hls.min.js"></script>
 <script>
   const q = new URLSearchParams(location.search);
   if (q.get('mode') === 'msg') {
@@ -90,6 +93,23 @@
     if (src.indexOf('/camera_proxy/') >= 0) {
       setInterval(() => { img.src = src + '&_=' + Date.now(); }, 1500);
       live.lastChild.textContent = 'Bild';
+    }
+    // Live-Video (HLS) in voller Auflösung über das Bild legen, sobald es läuft
+    const hlsUrl = q.get('hls');
+    if (hlsUrl) {
+      const v = document.createElement('video');
+      v.muted = true; v.autoplay = true; v.setAttribute('playsinline', '');
+      v.poster = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+      v.className = 'vid'; cam.insertBefore(v, img.nextSibling);
+      const ok = () => { v.classList.add('on'); setTimeout(() => { img.src = ''; }, 500); };
+      const fail = () => { v.remove(); };
+      if (window.Hls && window.Hls.isSupported()) {
+        const hl = new window.Hls({ liveSyncDurationCount: 2, maxBufferLength: 10 });
+        hl.loadSource(hlsUrl); hl.attachMedia(v);
+        hl.on(window.Hls.Events.MANIFEST_PARSED, () => { if (hl.levels && hl.levels.length) hl.currentLevel = hl.levels.length - 1; v.play().catch(() => {}); });
+        hl.on(window.Hls.Events.ERROR, (e, d) => { if (d && d.fatal) { try { hl.destroy(); } catch (x) {} fail(); } });
+      } else { v.src = hlsUrl; v.onerror = fail; v.play().catch(() => {}); }
+      v.onplaying = ok;
     }
   } else {
     const n = document.createElement('div'); n.className = 'none'; n.textContent = 'Kein Kamerabild'; cam.appendChild(n);

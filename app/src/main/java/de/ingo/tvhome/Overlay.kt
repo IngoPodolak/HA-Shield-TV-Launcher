@@ -48,13 +48,14 @@ object Overlay {
     }
 
     /** Klingel-Popup. [cameraUrl] darf null sein, dann erscheint nur der Hinweis. */
-    fun show(ctx: Context, cameraUrl: String?, title: String) {
+    fun show(ctx: Context, cameraUrl: String?, title: String, hlsUrl: String? = null) {
         val cfg = Config.get(ctx)
         val seconds = cfg.optInt("popupSeconds", 30).coerceIn(5, 600)
         val aspect = when (cfg.optString("camAspect", "4:3")) { "16:9" -> 9.0 / 16.0; "1:1" -> 1.0; else -> 3.0 / 4.0 }
         val frac = when (cfg.optString("popupSize", "m")) { "s" -> 0.24; "l" -> 0.42; else -> 0.32 }
         val url = "file:///android_asset/web/popup.html?t=" + Uri.encode(title) +
-            (if (cameraUrl != null) "&src=" + Uri.encode(cameraUrl) else "") + "&s=" + seconds
+            (if (cameraUrl != null) "&src=" + Uri.encode(cameraUrl) else "") +
+            (if (hlsUrl != null) "&hls=" + Uri.encode(hlsUrl) else "") + "&s=" + seconds
         open(ctx, url, seconds, frac, aspect, autoHeight = false, pos = cfg.optString("popupPos", "tr"))
         doorbell = true
     }
@@ -116,8 +117,16 @@ object Overlay {
             wv.settings.allowFileAccess = true
             @Suppress("DEPRECATION")
             wv.settings.allowFileAccessFromFileURLs = true
+            @Suppress("DEPRECATION")
+            wv.settings.allowUniversalAccessFromFileURLs = true
             wv.settings.textZoom = 100
             wv.settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            wv.settings.mediaPlaybackRequiresUserGesture = false
+            wv.settings.domStorageEnabled = true
+            wv.webChromeClient = object : android.webkit.WebChromeClient() {
+                override fun getDefaultVideoPoster(): android.graphics.Bitmap =
+                    android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
+            }
             wv.isFocusable = false
             wv.isFocusableInTouchMode = false
             if (autoHeight) wv.addJavascriptInterface(PopupHost(ctx.applicationContext), "PopupHost")

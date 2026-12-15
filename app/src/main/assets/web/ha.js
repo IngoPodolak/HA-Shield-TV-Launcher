@@ -122,8 +122,32 @@
 
   HA.get = (id) => (id ? HA.states[id] : null);
 
+  /** Gleiche Kamera in besserer Auflösung (Reolink „Klar“ statt „Flüssig“, Protect „High“ statt „Low/Medium“), falls aktiv. */
+  HA.bestCamera = function (id) {
+    if (!id) return id;
+    const rules = [
+      [/_(fliessend|flüssig|fluessig|fluent|sub|ausgewogen|balanced)$/, ['_klar', '_clear', '_main']],
+      [/_(low|medium)_resolution_channel$/, ['_high_resolution_channel']],
+      [/profile001_substream$/, ['profile000_mainstream']]
+    ];
+    for (const [re, reps] of rules) {
+      if (!re.test(id)) continue;
+      for (const r of reps) {
+        const c = re.source.startsWith('profile') ? id.replace(re, r) : id.replace(re, r);
+        const st = HA.get(c);
+        if (st && st.state !== 'unavailable') return c;
+      }
+    }
+    return id;
+  };
+  /** Adresse des Live-Videos (HLS) – flüssiger und schärfer als der Bild-Stream. */
+  HA.streamUrl = function (id) {
+    return HA.cmd({ type: 'camera/stream', entity_id: id }).then((r) => (r && r.url ? ((/^https?:/.test(r.url) ? '' : HA.url) + r.url) : ''));
+  };
+
   /** Adresse des Kamerabilds (live = MJPEG-Stream, sonst Einzelbild). */
   HA.cameraUrl = function (id, live) {
+    id = HA.bestCamera(id);
     const s = HA.get(id);
     if (window.MOCK_HA) return window.MOCK_HA.cameraUrl(id);
     if (!s || !s.attributes.access_token) return '';
