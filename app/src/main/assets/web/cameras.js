@@ -798,7 +798,7 @@
   function renderEvGrid() {
     const body = $('evBody'); body.innerHTML = '';
     const cols = S.evCols; const W = 1792; const gap = cols >= 6 ? 20 : 24;
-    const w = Math.floor((W - (cols - 1) * gap) / cols); const h = Math.round(w * 9 / 16);
+    const w = Math.floor((W - (cols - 1) * gap) / cols); const h = w; // quadratisch wie in der Protect-App
     body.style.setProperty('--w', w + 'px'); body.style.setProperty('--h', h + 'px'); body.style.setProperty('--gap', gap + 'px');
     body.className = 'c' + cols;
     const list = evShown(); E.shown = list; E.rows = []; E.tiles = [];
@@ -825,7 +825,12 @@
       tile.innerHTML = media + '<div class="badge" style="background:' + t[1] + '">' + t[0] + '</div><div class="srcb">' + src + '</div><div class="dur">' + durTxt(e) + '</div></div>' +
         '<div class="cap"><span class="dot" style="background:' + t[1] + '"></span>' + t[0] + ' · ' + esc(e.cam.name) + '</div><div class="sub">' + hm(e.start) + ' Uhr · ' + src + '</div>';
       const ob = tile.querySelector('img.obj');
-      if (ob) ob.onerror = () => { const th = ob.parentNode; th.classList.remove('crop'); ob.remove(); const m = th.querySelector('.mini'); if (m) m.remove(); const bg = th.querySelector('.bg'); if (bg) bg.className = 'full'; };
+      if (ob) {
+        // Kein echter Ausschnitt (Protect liefert dann das Gesamtbild) → nur das Gesamtbild, ohne doppeltes Mini-Bild.
+        const noCrop = () => { const th = ob.parentNode; if (!th) return; th.classList.remove('crop'); ob.remove(); const m = th.querySelector('.mini'); if (m) m.remove(); const bg = th.querySelector('.bg'); if (bg) bg.className = 'full'; };
+        ob.onerror = noCrop;
+        ob.onload = () => { const a = ob.naturalWidth / Math.max(1, ob.naturalHeight); if (a >= 1.4) noCrop(); else if (a < 0.62) ob.classList.add('tall'); };
+      }
       grid.appendChild(tile); E.tiles.push(tile);
     });
     if (!list.length) body.appendChild(el('div', 'evEmpty', E.loading ? 'Ereignisse werden geladen …' : 'Keine Ereignisse in den letzten ' + E.days + ' Tagen.'));
@@ -837,7 +842,7 @@
   function evFocus() {
     document.querySelectorAll('.f').forEach((x) => x.classList.remove('f'));
     if (E.zone === 'head') { const c = $('evChips').children[E.h]; if (c) c.classList.add('f'); E.scroll = 0; }
-    else { const t = E.tiles && E.tiles[E.i]; if (t) { t.classList.add('f'); const top = t.offsetTop + t.parentNode.offsetTop; const vh = 900; if (top - E.scroll > vh - t.offsetHeight - 40) E.scroll = top - vh + t.offsetHeight + 40; if (top - E.scroll < 60) E.scroll = Math.max(0, top - 60); } }
+    else { const t = E.tiles && E.tiles[E.i]; if (t) { t.classList.add('f'); const top = t.offsetTop; const vh = 900; const r = evPos(E.i)[0]; const rowEl = E.tiles[E.rows[r][0]]; const rt = rowEl.offsetTop; if (top + t.offsetHeight - E.scroll > vh - 20) E.scroll = Math.max(0, rt - 30); if (top - E.scroll < 20) E.scroll = r === 0 ? 0 : Math.max(0, rt - 30); } }
     $('evBody').style.transform = 'translate3d(0,' + (-E.scroll) + 'px,0)';
   }
   function evKey(k) {
