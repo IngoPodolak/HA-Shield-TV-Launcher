@@ -245,7 +245,18 @@
     const o = (cfg.iconOverrides || {})[a.pkg];
     return o || ({ white: 'mono', bannerwhite: 'bannermono', color: 'color', banner: 'banner' }[cfg.iconStyle] || 'mono');
   }
-  const icoBox = (a) => h('div', { class: 'ico ico-' + iconStyleOf(a) }, [appIcon(a)]);
+  const icoBox = (a) => {
+    const img = appIcon(a); const z = (cfg.logoScale || {})[a.pkg];
+    if (z && z !== 100 && img && img.style) { img.style.transform = 'scale(' + z / 100 + ')'; }
+    return h('div', { class: 'ico ico-' + iconStyleOf(a) }, [img]);
+  };
+  const LOGO_STEPS = [80, 100, 125, 150, 175, 200, 250];
+  function setLogoScale(a, dir) {
+    const o = Object.assign({}, cfg.logoScale || {}); const cur = o[a.pkg] || 100;
+    const i = LOGO_STEPS.indexOf(cur); const n = LOGO_STEPS[Math.max(0, Math.min(LOGO_STEPS.length - 1, (i < 0 ? 1 : i) + dir))];
+    if (n === 100) delete o[a.pkg]; else o[a.pkg] = n;
+    saveCfg({ logoScale: o }); renderApps(a.pkg);
+  }
   function setIconStyle(a, style) {
     const o = Object.assign({}, cfg.iconOverrides || {});
     if (style) o[a.pkg] = style; else delete o[a.pkg];
@@ -340,7 +351,9 @@
       } },
       { label: 'Farbiges Symbol' + mark('color'), act: () => setIconStyle(a, 'color') },
       { label: 'TV-Banner' + mark('banner'), act: () => setIconStyle(a, 'banner') },
-      { label: 'Wie alle anderen' + mark(''), act: () => setIconStyle(a, '') }
+      { label: 'Wie alle anderen' + mark(''), act: () => setIconStyle(a, '') },
+      { label: 'Logo größer  (jetzt ' + ((cfg.logoScale || {})[a.pkg] || 100) + ' %)', act: () => { setLogoScale(a, 1); iconMenu(a); } },
+      { label: 'Logo kleiner', act: () => { setLogoScale(a, -1); iconMenu(a); } }
     ]);
   }
 

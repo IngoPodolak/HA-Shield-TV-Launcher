@@ -320,6 +320,21 @@ object Apps {
         if (maxX < 0 || ratio < 0.01 || ratio > 0.8) return null
         val res = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         res.setPixels(out, 0, w, 0, 0, w, h)
+        // Zuschnitt robust: vereinzelte Reste von Verlauf/Lichtschein am Rand nicht mitzählen, sonst wird das Logo winzig.
+        run {
+            val colN = IntArray(w); val rowN = IntArray(h); var tot = 0
+            for (y in 0 until h) for (x in 0 until w) if (alpha[y * w + x] > 150) { colN[x]++; rowN[y]++; tot++ }
+            if (tot > 50) {
+                val cut = (tot * 0.006).toInt().coerceAtLeast(1)
+                fun lo(a: IntArray): Int { var acc = 0; for (i in a.indices) { acc += a[i]; if (acc > cut) return i }; return 0 }
+                fun hi(a: IntArray): Int { var acc = 0; for (i in a.indices.reversed()) { acc += a[i]; if (acc > cut) return i }; return a.size - 1 }
+                val nx0 = lo(colN); val nx1 = hi(colN); val ny0 = lo(rowN); val ny1 = hi(rowN)
+                if (nx1 > nx0 + 4 && ny1 > ny0 + 4) {
+                    val m = 2
+                    minX = maxOf(minX, nx0 - m); maxX = minOf(maxX, nx1 + m); minY = maxOf(minY, ny0 - m); maxY = minOf(maxY, ny1 + m)
+                }
+            }
+        }
         // Logo zuschneiden und mittig in ein Quadrat setzen, damit alle Logos gleich groß wirken.
         val cw = maxX - minX + 1; val ch = maxY - minY + 1
         val crop = Bitmap.createBitmap(res, minX, minY, cw, ch)

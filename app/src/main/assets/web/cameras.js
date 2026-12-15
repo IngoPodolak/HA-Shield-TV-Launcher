@@ -829,7 +829,15 @@
         // Kein echter Ausschnitt (Protect liefert dann das Gesamtbild) → nur das Gesamtbild, ohne doppeltes Mini-Bild.
         const noCrop = () => { const th = ob.parentNode; if (!th) return; th.classList.remove('crop'); ob.remove(); const m = th.querySelector('.mini'); if (m) m.remove(); const bg = th.querySelector('.bg'); if (bg) bg.className = 'full'; };
         ob.onerror = noCrop;
-        ob.onload = () => { const a = ob.naturalWidth / Math.max(1, ob.naturalHeight); if (a >= 1.4) noCrop(); else if (a < 0.62) ob.classList.add('tall'); };
+        // Gleiches Seitenverhältnis wie das Gesamtbild (z. B. 4:3 bei der Klingel) → kein echter Ausschnitt.
+        const bg = tile.querySelector('img.bg');
+        const check = () => {
+          if (!ob.naturalWidth || !bg.naturalWidth) return;
+          const a = ob.naturalWidth / ob.naturalHeight; const af = bg.naturalWidth / bg.naturalHeight;
+          if (Math.abs(a - af) / af < 0.06) noCrop(); else if (a < 0.62) ob.classList.add('tall');
+        };
+        ob.onload = check; bg.addEventListener('load', check);
+        if (ob.complete) check();
       }
       grid.appendChild(tile); E.tiles.push(tile);
     });
