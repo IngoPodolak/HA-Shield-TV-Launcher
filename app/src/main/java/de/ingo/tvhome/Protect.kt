@@ -146,9 +146,29 @@ object Protect {
                 .put("start", e.optLong("start"))
                 .put("end", e.optLong("end", e.optLong("start")))
                 .put("smart", e.optJSONArray("smartDetectTypes") ?: JSONArray())
-                .put("score", e.optInt("score", 0)))
+                .put("score", e.optInt("score", 0))
+                .put("crop", cropId(e)))
         }
         return out
+    }
+
+    /** Ausschnitt des erkannten Objekts (Person, Fahrzeug …), falls Protect einen liefert. */
+    private fun cropId(e: JSONObject): String {
+        val list = e.optJSONObject("metadata")?.optJSONArray("detectedThumbnails") ?: return ""
+        var best = ""
+        for (i in 0 until list.length()) {
+            val t = list.optJSONObject(i) ?: continue
+            val id = t.optString("croppedId", t.optString("cropped_id", ""))
+            if (id.isEmpty()) continue
+            if (best.isEmpty() || t.optString("type") in listOf("person", "vehicle", "animal", "package")) best = id
+            if (t.optString("type") == "person") break
+        }
+        return best
+    }
+
+    fun cropThumb(ctx: Context, id: String, w: Int): ByteArray? {
+        val p = listOf("w" to w.toString())
+        return getBytes(ctx, "thumbnails/$id", p) ?: getBytes(ctx, "thumbnails/$id/thumbnail", p)
     }
 
     fun eventThumb(ctx: Context, id: String, w: Int): ByteArray? =

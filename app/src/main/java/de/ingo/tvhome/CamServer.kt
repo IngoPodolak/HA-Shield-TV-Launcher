@@ -96,6 +96,8 @@ object CamServer {
                     "/p/events" -> Protect.events(ctx, num("start"), num("end"))?.let { json(out, 200, it.toString()) } ?: err(out)
                     "/p/thumb" -> Protect.eventThumb(ctx, q["id"] ?: "", (q["w"] ?: "360").toIntOrNull() ?: 360)
                         ?.let { send(out, 200, "image/jpeg", it) } ?: send(out, 404, "text/plain", ByteArray(0))
+                    "/p/crop" -> Protect.cropThumb(ctx, q["id"] ?: "", (q["w"] ?: "480").toIntOrNull() ?: 480)
+                        ?.let { send(out, 200, "image/jpeg", it) } ?: send(out, 404, "text/plain", ByteArray(0))
                     "/p/snap" -> Protect.snapshot(ctx, q["cam"] ?: "", num("ts"), (q["w"] ?: "640").toIntOrNull() ?: 640)
                         ?.let { send(out, 200, "image/jpeg", it) } ?: send(out, 404, "text/plain", ByteArray(0))
                     "/p/video" -> {

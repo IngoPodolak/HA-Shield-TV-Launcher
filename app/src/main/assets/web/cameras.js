@@ -20,7 +20,7 @@
   const DAY = 864e5;
 
   const S = {
-    cams: [], events: [], view: 'ov', layout: cfg.camLayout === 'grid' ? 'grid' : 'list',
+    cams: [], events: [], view: 'ov', layout: cfg.camLayout === 'grid' ? 'grid' : 'list', evCols: [4, 5, 6].includes(+cfg.camEvCols) ? +cfg.camEvCols : 5,
     protectOk: false, reolinkRoot: null,
     ov: { zone: 'grid', i: 0 },
     one: { row: 'line', chip: 0, thumb: -1, side: 0 },
@@ -69,7 +69,7 @@
   function tick() {
     const d = new Date();
     const s = WD[d.getDay()] + '., ' + d.getDate() + '. ' + MO[d.getMonth()] + ' · ' + hm(d.getTime());
-    $('clock1').textContent = s;
+    $('clock1').textContent = s; const c3 = $('clock3'); if (c3) c3.textContent = s;
   }
 
   // ------------------------------------------------------------------ Kameras einsammeln
@@ -200,7 +200,7 @@
       (ev || []).forEach((e) => {
         const cam = cams.find((c) => c.protectId === e.camera);
         if (!cam) return;
-        out.push({ cam, src: 'unifi', type: protectType(e), start: e.start, end: e.end || e.start, thumb: P + '/p/thumb?w=360&id=' + encodeURIComponent(e.id) });
+        out.push({ cam, src: 'unifi', id: e.id, type: protectType(e), start: e.start, end: e.end || e.start, thumb: P + '/p/thumb?w=360&id=' + encodeURIComponent(e.id), crop: e.crop || '' });
       });
     }
     for (const cam of cams.filter((c) => c.reolink && c.reolink.base)) {
@@ -220,6 +220,8 @@
         if (d.type === 'motion' && e.type !== 'motion') d.type = e.type;
         if (!d.file && e.file) d.file = e.file;
         if (!d.thumb || (d.src === 'reolink' && e.src === 'unifi')) d.thumb = e.thumb || d.thumb;
+        if (!d.crop && e.crop) d.crop = e.crop;
+        if (!d.id && e.id) d.id = e.id;
         d.both = true;
         continue;
       }
@@ -302,7 +304,7 @@
   function ovFocus() {
     document.querySelectorAll('.f').forEach((x) => x.classList.remove('f'));
     const z = S.ov.zone;
-    if (z === 'head') $('layoutBtn').classList.add('f');
+    if (z === 'head') $(S.ov.h === 1 ? 'allEvBtn' : 'layoutBtn').classList.add('f');
     else if (z === 'grid') { const t = $('grid').children[S.ov.i]; if (t) t.classList.add('f'); }
     else if (z === 'events') { const t = $('evList').children[S.ov.i]; if (t && t.classList.contains('ev')) t.classList.add('f'); else { S.ov.zone = 'grid'; S.ov.i = 0; ovFocus(); } }
   }
@@ -312,6 +314,9 @@
     const z = S.ov.zone; const i = S.ov.i;
     if (z === 'head') {
       if (k === 'down') { S.ov.zone = 'grid'; S.ov.i = 0; }
+      else if (k === 'right') S.ov.h = 1;
+      else if (k === 'left') S.ov.h = 0;
+      else if (k === 'ok' && S.ov.h === 1) { openEvents(null); return; }
       else if (k === 'ok') { S.layout = S.layout === 'list' ? 'grid' : 'list'; A.saveConfig(JSON.stringify({ camLayout: S.layout })); renderOverview(); return; }
     } else if (z === 'grid') {
       if (k === 'left' && i % cols > 0) S.ov.i--;
@@ -495,7 +500,9 @@
 
   function closeOne() {
     stopVideo(); hideScrub();
-    S.view = 'ov'; $('one').hidden = true; $('ov').hidden = false;
+    $('one').hidden = true;
+    if (S.fromEv) { S.fromEv = false; S.view = 'ev'; $('evs').hidden = false; evFocus(); return; }
+    S.view = 'ov'; $('ov').hidden = false;
     renderOverview(); refreshOverviewEvents();
   }
 
@@ -514,6 +521,7 @@
     }
     out.push({ id: 'live', t: '● Live', on: S.live });
     out.push({ id: 'zoom', t: 'Zoom ' + ZOOMS[S.zoom][0] });
+    out.push({ id: 'events', t: '▦ Ereignisse' });
     out.push({ sep: 1 });
     out.push({ id: 'prev', t: '◀' });
     out.push({ id: 'day', t: dayLabel(S.day), on: true });
@@ -709,6 +717,7 @@
   function chipAction(id) {
     if (id === 'live') { S.day = startOfDay(Date.now()); renderChips(); loadDayEvents(); playLive(); }
     else if (id.startsWith('src_')) { S.src = id.slice(4); renderChips(); renderTimeline(); if (S.live) playLive(); else playAt(S.cursor); if (S.src === 'reolink') reolinkFiles(S.cam, S.day).then(() => renderTimeline()); }
+    else if (id === 'events') { openEvents(S.cam); }
     else if (id === 'zoom') { S.zoom = (S.zoom + 1) % ZOOMS.length; S.userZoom = true; renderChips(); renderTimeline(); }
     else if (id === 'prev' || id === 'next') {
       const nd = S.day + (id === 'prev' ? -DAY : DAY);
@@ -750,6 +759,115 @@
     oneFocus();
   }
 
+  // ------------------------------------------------------------------ Ereignis-Liste (alle Aufnahmen mit Vorschaubild)
+  const EVF = [['all', 'Alle'], ['person', 'Person'], ['vehicle', 'Fahrzeug'], ['animal', 'Tier'], ['package', 'Paket'], ['ring', 'Klingeln'], ['motion', 'Bewegung']];
+  const E = { list: [], days: 0, filter: 'all', cam: null, zone: 'grid', h: 0, i: 0, rows: [], loading: false, scroll: 0 };
+  const durTxt = (e) => { const d = Math.max(1, Math.round((e.end - e.start) / 1000)); return Math.floor(d / 60) + ':' + pad(d % 60); };
+  function openEvents(cam) {
+    if (S.view === 'one') { stopVideo(); hideScrub(); $('one').hidden = true; }
+    $('ov').hidden = true; $('evs').hidden = false; S.view = 'ev';
+    E.cam = cam; E.filter = 'all'; E.zone = 'grid'; E.i = 0; E.h = 0; E.scroll = 0; E.list = []; E.days = 0;
+    renderEvHead(); renderEvGrid(); loadMoreEvents();
+  }
+  function closeEvents() { $('evs').hidden = true; S.view = 'ov'; $('ov').hidden = false; renderOverview(); refreshOverviewEvents(); }
+  async function loadMoreEvents() {
+    if (E.loading || E.days >= 30) return;
+    E.loading = true; $('evCount').textContent = 'lädt …';
+    const now = Date.now(); const to = E.days ? startOfDay(now) - (E.days - 1) * DAY : now + 10000;
+    const add = E.days ? 3 : 2; const from = startOfDay(now) - (E.days + add - 1) * DAY;
+    const ev = await loadEvents(from, to, E.cam || undefined).catch(() => []);
+    if (S.view !== 'ev') { E.loading = false; return; }
+    const seen = new Set(E.list.map((e) => e.cam.key + e.start));
+    ev.forEach((e) => { if (!seen.has(e.cam.key + e.start)) E.list.push(e); });
+    E.list.sort((a, b) => b.start - a.start);
+    E.days += add; E.loading = false;
+    renderEvGrid();
+  }
+  const evShown = () => E.list.filter((e) => E.filter === 'all' || e.type === E.filter);
+  function evChipDefs() {
+    const d = EVF.map(([id, t]) => ({ id: 'f_' + id, t, dot: id === 'all' ? '' : TYPES[id][1], on: E.filter === id }));
+    d.push({ id: 'cam', t: E.cam ? E.cam.name : 'Alle Kameras', on: !!E.cam });
+    d.push({ id: 'cols', t: '', label: 'Spalten: ' + S.evCols });
+    return d;
+  }
+  function renderEvHead() {
+    const box = $('evChips'); box.innerHTML = '';
+    evChipDefs().forEach((d) => { const c = el('div', 'chip' + (d.on ? ' on' : ''), (d.dot ? '<span class="dot" style="background:' + d.dot + '"></span>' : '') + esc(d.label || d.t)); c.dataset.id = d.id; box.appendChild(c); });
+  }
+  function evThumbUrl(e, w) { return e.src === 'unifi' && e.id ? P + '/p/thumb?w=' + w + '&id=' + encodeURIComponent(e.id) : e.thumb; }
+  function renderEvGrid() {
+    const body = $('evBody'); body.innerHTML = '';
+    const cols = S.evCols; const W = 1792; const gap = cols >= 6 ? 20 : 24;
+    const w = Math.floor((W - (cols - 1) * gap) / cols); const h = Math.round(w * 9 / 16);
+    body.style.setProperty('--w', w + 'px'); body.style.setProperty('--h', h + 'px'); body.style.setProperty('--gap', gap + 'px');
+    body.className = 'c' + cols;
+    const list = evShown(); E.shown = list; E.rows = []; E.tiles = [];
+    let day = null, grid = null, row = null;
+    const today = startOfDay(Date.now());
+    list.forEach((e, idx) => {
+      const d = startOfDay(e.start);
+      if (d !== day) {
+        day = d;
+        const n = list.filter((x) => startOfDay(x.start) === d).length;
+        body.appendChild(el('div', 'evDay', (d === today ? 'Heute' : d === today - DAY ? 'Gestern' : dayLabel(d)) + '<span>' + n + (n === 1 ? ' Ereignis' : ' Ereignisse') + '</span>'));
+        grid = el('div', 'evGrid'); body.appendChild(grid); row = null;
+      }
+      if (!row || row.length === cols) { row = []; E.rows.push(row); }
+      row.push(idx);
+      const t = TYPES[e.type]; const src = e.both ? 'UniFi + Reolink' : e.src === 'reolink' ? 'Reolink' : 'UniFi';
+      const full = evThumbUrl(e, Math.round(w * 1.4 * IMG_K));
+      const tile = el('div', 'evt');
+      let media;
+      if (e.crop) {
+        // Erkanntes groß, Gesamtbild klein in der Ecke
+        media = '<div class="th crop"><img class="bg" loading="lazy" src="' + full + '"><img class="obj" loading="lazy" src="' + P + '/p/crop?w=' + Math.round(w * 1.2 * IMG_K) + '&id=' + encodeURIComponent(e.crop) + '"><div class="mini"><img loading="lazy" src="' + full + '"></div>';
+      } else media = '<div class="th"><img class="full" loading="lazy" src="' + full + '">';
+      tile.innerHTML = media + '<div class="badge" style="background:' + t[1] + '">' + t[0] + '</div><div class="srcb">' + src + '</div><div class="dur">' + durTxt(e) + '</div></div>' +
+        '<div class="cap"><span class="dot" style="background:' + t[1] + '"></span>' + t[0] + ' · ' + esc(e.cam.name) + '</div><div class="sub">' + hm(e.start) + ' Uhr · ' + src + '</div>';
+      const ob = tile.querySelector('img.obj');
+      if (ob) ob.onerror = () => { const th = ob.parentNode; th.classList.remove('crop'); ob.remove(); const m = th.querySelector('.mini'); if (m) m.remove(); const bg = th.querySelector('.bg'); if (bg) bg.className = 'full'; };
+      grid.appendChild(tile); E.tiles.push(tile);
+    });
+    if (!list.length) body.appendChild(el('div', 'evEmpty', E.loading ? 'Ereignisse werden geladen …' : 'Keine Ereignisse in den letzten ' + E.days + ' Tagen.'));
+    $('evCount').textContent = list.length + (list.length === 1 ? ' Ereignis' : ' Ereignisse') + (E.days ? ' · letzte ' + E.days + ' Tage' : '');
+    if (E.i >= list.length) E.i = Math.max(0, list.length - 1);
+    evFocus();
+  }
+  function evPos(i) { for (let r = 0; r < E.rows.length; r++) { const c = E.rows[r].indexOf(i); if (c >= 0) return [r, c]; } return [0, 0]; }
+  function evFocus() {
+    document.querySelectorAll('.f').forEach((x) => x.classList.remove('f'));
+    if (E.zone === 'head') { const c = $('evChips').children[E.h]; if (c) c.classList.add('f'); E.scroll = 0; }
+    else { const t = E.tiles && E.tiles[E.i]; if (t) { t.classList.add('f'); const top = t.offsetTop + t.parentNode.offsetTop; const vh = 900; if (top - E.scroll > vh - t.offsetHeight - 40) E.scroll = top - vh + t.offsetHeight + 40; if (top - E.scroll < 60) E.scroll = Math.max(0, top - 60); } }
+    $('evBody').style.transform = 'translate3d(0,' + (-E.scroll) + 'px,0)';
+  }
+  function evKey(k) {
+    if (E.zone === 'head') {
+      const n = $('evChips').children.length;
+      if (k === 'left' && E.h > 0) E.h--;
+      else if (k === 'right' && E.h < n - 1) E.h++;
+      else if (k === 'down' && E.shown.length) E.zone = 'grid';
+      else if (k === 'ok') {
+        const id = $('evChips').children[E.h].dataset.id;
+        if (id.startsWith('f_')) E.filter = id.slice(2);
+        else if (id === 'cols') { S.evCols = S.evCols === 6 ? 4 : S.evCols + 1; A.saveConfig(JSON.stringify({ camEvCols: S.evCols })); }
+        else if (id === 'cam') {
+          const i = E.cam ? S.cams.indexOf(E.cam) : -1; E.cam = i + 1 < S.cams.length ? S.cams[i + 1] : null;
+          E.list = []; E.days = 0; E.i = 0; renderEvHead(); renderEvGrid(); loadMoreEvents(); return;
+        }
+        E.i = 0; renderEvHead(); renderEvGrid(); return;
+      }
+      evFocus(); return;
+    }
+    const [r, c] = evPos(E.i);
+    if (k === 'left' && E.i > 0) E.i--;
+    else if (k === 'right' && E.i < E.shown.length - 1) E.i++;
+    else if (k === 'up') { if (r > 0) { const p = E.rows[r - 1]; E.i = p[Math.min(c, p.length - 1)]; } else E.zone = 'head'; }
+    else if (k === 'down' && r < E.rows.length - 1) { const p = E.rows[r + 1]; E.i = p[Math.min(c, p.length - 1)]; }
+    else if (k === 'ok') { const e = E.shown[E.i]; if (e) { S.fromEv = true; $('evs').hidden = true; openOne(e.cam, e.start - 3000, e.src); } return; }
+    if (evPos(E.i)[0] >= E.rows.length - 2) loadMoreEvents();
+    evFocus();
+  }
+
   // ------------------------------------------------------------------ Tasten
   const KEYMAP = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Enter: 'ok', ' ': 'ok' };
   document.addEventListener('keydown', (e) => {
@@ -760,7 +878,7 @@
       return;
     }
     e.preventDefault();
-    if (S.view === 'ov') ovKey(k); else oneKey(k, e.repeat);
+    if (S.view === 'ov') ovKey(k); else if (S.view === 'ev') evKey(k); else oneKey(k, e.repeat);
   });
   document.addEventListener('keyup', (e) => { if (KEYMAP[e.key] === 'left' || KEYMAP[e.key] === 'right') S.rep = 0; });
 
@@ -770,6 +888,7 @@
       if (S.scrubbing) { S.scrubbing = false; hideScrub(); playLive(); return true; }
       closeOne(); return true;
     }
+    if (S.view === 'ev') { if (E.zone === 'head') { E.zone = 'grid'; evFocus(); } else closeEvents(); return true; }
     return false;
   };
   window.camPause = function () { stopVideo(); clearInterval(snapTimer); };

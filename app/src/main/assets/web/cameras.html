@@ -12,12 +12,21 @@
     <header class="top">
       <div class="brand"><i>◉</i>Kameras</div>
       <div class="chip" id="layoutBtn" data-f="head">Ansicht: Liste</div>
+      <div class="chip" id="allEvBtn">▦ Alle Ereignisse</div>
       <div class="status" id="ovStatus"></div>
       <div class="clock" id="clock1"></div>
     </header>
     <div id="grid"></div>
     <aside class="panel" id="evPanel"><div class="h">Letzte Ereignisse</div><div id="evList"></div></aside>
     <div class="hint" id="ovHint"><span><b class="key">OK</b>Kamera mit Zeitstrahl</span><span><b class="key">▶</b>Ereignisse</span><span><b class="key">↩</b>Zurück</span></div>
+  </section>
+
+  <!-- Ereignis-Liste: alle Aufnahmen mit großen Vorschaubildern -->
+  <section id="evs" hidden>
+    <header class="top"><div class="brand"><i>▦</i>Ereignisse</div><div class="status" id="evCount"></div><div class="clock" id="clock3"></div></header>
+    <div id="evChips"></div>
+    <div id="evView"><div id="evBody"></div></div>
+    <div class="hint" id="evHint"><span><b class="key">OK</b>Abspielen</span><span><b class="key">▲</b>Filter &amp; Spalten</span><span><b class="key">↩</b>Zurück</span></div>
   </section>
 
   <!-- Einzelansicht: Video im Vollbild, Zeitstrahl senkrecht rechts im Bild (wie UniFi Protect) -->
