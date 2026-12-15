@@ -96,7 +96,7 @@
     { section: 'Darstellung' },
     { key: 'layout', label: 'Layout', opts: [['dock', 'Dock'], ['list', 'Liste']] },
     { key: 'material', label: 'Material', opts: [['clear', 'Klar getönt'], ['frost', 'Milchglas'], ['dark', 'Dunkel getönt'], ['none', 'Ohne']] },
-    { key: 'focus', label: 'Fokus', opts: [['glass', 'Glas'], ['glow', 'Leuchten'], ['lift', 'Vergrößern'], ['outline', 'Rahmen']] },
+    { key: 'focus', label: 'Fokus', opts: [['glass', 'Glas'], ['grow', 'Logo wächst'], ['white', 'Weiße Kachel'], ['shine', 'Lichtkante'], ['frame', 'Weißer Rahmen'], ['glow', 'Leuchten'], ['outline', 'Rahmen außen']] },
     { key: 'iconStyle', label: 'App-Symbole', opts: [['white', 'Weißes Logo'], ['bannerwhite', 'Weißer Schriftzug (Banner)'], ['color', 'Farbig'], ['banner', 'TV-Banner']] },
     { key: 'labels', label: 'App-Namen im Dock', opts: [['on', 'Anzeigen'], ['off', 'Ausblenden']] },
     { key: 'clock', label: 'Uhr', opts: [['24', '24 Std.'], ['12', '12 Std.'], ['off', 'Aus']] },
@@ -183,6 +183,7 @@
     const keep = Array.from(b.classList).filter((c) => c === 'art' || c.startsWith('artclock-'));
     b.className = '';
     keep.forEach((c) => b.classList.add(c));
+    if (cfg.focus === 'lift') cfg.focus = 'grow';
     b.classList.add('layout-' + cfg.layout, 'mat-' + cfg.material, 'focus-' + cfg.focus, 'icons-' + cfg.iconStyle);
     if (cfg.labels === 'off') b.classList.add('labels-off');
     if (cfg.clock === 'off') b.classList.add('clock-off');
