@@ -24,7 +24,7 @@
     protectOk: false, reolinkRoot: null,
     ov: { zone: 'grid', i: 0 },
     one: { row: 'line', chip: 0, thumb: -1, side: 0 },
-    cam: null, src: 'unifi', day: 0, zoom: 0, cursor: 0, live: true, ch: 1, chunk: null,
+    cam: null, src: 'unifi', day: 0, zoom: 0, cursor: 0, live: true, ch: 0, chunk: null, liveSeq: 0,
     scrubbing: false, dayEvents: [], reolinkFiles: {}
   };
 
@@ -82,7 +82,7 @@
     if (/package|paket/.test(id)) s += 20;
     if (/insecure|unsicher/.test(id)) s += 5;
     if (/tele/.test(id)) s += 6;
-    if (e.platform === 'reolink' && /klar|clear|main/.test(id)) s += 2;
+    if (e.platform === 'reolink' && /fliessend|flie\u00dfend|fluent|sub|ausgewogen|balanced/.test(id)) s += 2; // Hauptstream (Klar) zuerst
     if (e.platform === 'unifiprotect' && /low|medium|niedrig|mittel/.test(id)) s += 2;
     return s;
   }
@@ -101,7 +101,7 @@
     const haCams = Object.keys(byDev).map((did) => {
       const list = byDev[did].sort((a, b) => entScore(a) - entScore(b));
       const d = devById[did] || {};
-      return { platform: list[0].platform, entity: list[0].entity_id, dev: d, mac: devMac(d), host: devHost(d),
+      return { platform: list[0].platform, entity: list[0].entity_id, alts: list.filter((e) => entScore(e) < 20).map((e) => e.entity_id), dev: d, mac: devMac(d), host: devHost(d),
         name: d.name_by_user || d.name || (st[list[0].entity_id].attributes || {}).friendly_name || list[0].entity_id };
     });
 
@@ -118,11 +118,11 @@
       smart: p.smart || [], thirdParty: !!p.thirdParty, connected: p.connected !== false, upEntity: null, reolink: null }));
     haCams.filter((c) => c.platform === 'unifiprotect').forEach((c) => {
       const m = cams.find((x) => x.mac && x.mac === c.mac);
-      if (m) m.upEntity = c.entity;
-      else cams.push({ key: 'u_' + c.entity, name: c.name, protectId: null, mac: c.mac, host: '', smart: [], upEntity: c.entity, reolink: null, connected: true });
+      if (m) { m.upEntity = c.entity; m.upAlts = c.alts; }
+      else cams.push({ key: 'u_' + c.entity, name: c.name, protectId: null, mac: c.mac, host: '', smart: [], upEntity: c.entity, upAlts: c.alts, reolink: null, connected: true });
     });
     haCams.filter((c) => c.platform === 'reolink').forEach((c) => {
-      const r = { entity: c.entity, name: c.dev.name || c.name, base: null };
+      const r = { entity: c.entity, alts: c.alts, name: c.dev.name || c.name, base: null };
       // Doppelt eingebunden? Gleiche MAC-Adresse oder gleiche IP wie eine Protect-Kamera.
       const m = cams.find((x) => (x.mac && x.mac === c.mac) || (x.host && c.host && x.host === c.host));
       if (m) { m.reolink = r; m.dup = true; }
@@ -359,42 +359,67 @@
   const vid = $('vid');
   let hls = null;
   function stopVideo() {
+    vid.poster = BLANK;
     if (hls) { try { hls.destroy(); } catch (e) {} hls = null; }
     vid.onloadedmetadata = vid.onerror = vid.onended = vid.ontimeupdate = null;
     try { vid.pause(); } catch (e) {}
     vid.removeAttribute('src'); try { vid.load(); } catch (e) {}
     S.snapLive = false; $('snapLive').style.display = 'none';
   }
-  function busy(on) { $('busy').style.display = on ? 'flex' : 'none'; }
+  // Übergänge wie in der Protect-App: letztes Bild bzw. Standbild stehen lassen, neues Video weich einblenden.
+  const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+  function grabFrame() {
+    try {
+      if (!vid.videoWidth || vid.readyState < 2) return '';
+      const c = document.createElement('canvas'); c.width = vid.videoWidth; c.height = vid.videoHeight;
+      c.getContext('2d').drawImage(vid, 0, 0); return c.toDataURL('image/jpeg', 0.85);
+    } catch (e) { return ''; }
+  }
+  function hold(url) {
+    const h = $('hold'); const f = grabFrame();
+    if (f) { h.src = f; h.classList.add('on'); }
+    if (url) { const n = new Image(); n.onload = () => { if (vid.classList.contains('hide')) { h.src = url; h.classList.add('on'); } }; n.src = url; }
+    vid.classList.add('hide');
+  }
+  function reveal() { vid.classList.remove('hide'); setTimeout(() => { if (!vid.classList.contains('hide')) $('hold').classList.remove('on'); }, 380); }
+  function busy(on) { const b = $('busy'); b.style.display = on ? 'flex' : 'none'; b.classList.toggle('mini', on && $('hold').classList.contains('on')); }
   function showErr(t) { const e = $('err'); e.textContent = t || ''; e.style.display = t ? 'block' : 'none'; busy(false); }
 
-  function playHls(url, offsetSec, onEnd) {
+  function playHls(url, offsetSec, onEnd, onFail) {
+    const fail = (why) => { if (onFail) onFail(); else showErr('Video lässt sich nicht abspielen (' + why + ')'); };
     if (window.Hls && window.Hls.isSupported()) {
-      hls = new window.Hls({ liveSyncDurationCount: 2, maxBufferLength: 12, enableWorker: true });
+      hls = new window.Hls({ liveSyncDurationCount: 2, maxBufferLength: 12, enableWorker: true, startLevel: -1, capLevelToPlayerSize: false });
       hls.loadSource(url); hls.attachMedia(vid);
-      hls.on(window.Hls.Events.MANIFEST_PARSED, () => { if (offsetSec) vid.currentTime = offsetSec; vid.play().catch(() => {}); });
-      hls.on(window.Hls.Events.ERROR, (ev, d) => { if (d && d.fatal) showErr('Video lässt sich nicht abspielen (' + d.details + ')'); });
-    } else { vid.src = url; vid.play().catch(() => {}); }
-    vid.onplaying = () => { busy(false); showErr(''); };
+      hls.on(window.Hls.Events.MANIFEST_PARSED, () => { if (hls && hls.levels && hls.levels.length) hls.currentLevel = hls.levels.length - 1; if (offsetSec) vid.currentTime = offsetSec; vid.play().catch(() => {}); });
+      hls.on(window.Hls.Events.ERROR, (ev, d) => { if (d && d.fatal) fail(d.details); });
+    } else { vid.src = url; vid.onerror = () => fail('Codec'); vid.play().catch(() => {}); }
+    vid.onplaying = () => { busy(false); showErr(''); reveal(); };
     vid.onended = onEnd || null;
   }
 
-  function liveEntity() {
-    const c = S.cam;
-    if (S.src === 'reolink' && c.reolink) return c.reolink.entity;
-    return c.upEntity || (c.reolink && c.reolink.entity) || null;
+  function liveEntities() {
+    const c = S.cam; const r = c.reolink ? (c.reolink.alts || [c.reolink.entity]) : [];
+    const u = c.upEntity ? (c.upAlts || [c.upEntity]) : [];
+    return S.src === 'reolink' && r.length ? r : (u.length ? u : r);
   }
 
-  async function playLive() {
+  async function playLive(alt) {
+    alt = alt || 0;
     S.live = true; S.chunk = null; S.cursor = Date.now();
+    if (!alt) hold(tileUrl(S.cam, 1280 * IMG_K));
     stopVideo(); showErr(''); busy(true); hideScrub();
     updatePills();
-    const ent = liveEntity();
-    if (ent) {
+    const ents = liveEntities(); const my = ++S.liveSeq;
+    for (let i = alt; i < ents.length; i++) {
       try {
-        const r = await HA.cmd({ type: 'camera/stream', entity_id: ent });
-        if (r && r.url) { playHls((/^https?:/.test(r.url) ? '' : HA.url) + r.url); renderTimeline(); return; }
-      } catch (e) { /* Ausweichen auf Einzelbilder */ }
+        const r = await HA.cmd({ type: 'camera/stream', entity_id: ents[i] });
+        if (my !== S.liveSeq) return;
+        if (r && r.url) {
+          // Bester Stream zuerst; spielt er nicht (z. B. Codec), automatisch auf den nächsten wechseln.
+          playHls((/^https?:/.test(r.url) ? '' : HA.url) + r.url, 0, null, i + 1 < ents.length ? () => { if (S.live && my === S.liveSeq) playLive(i + 1); } : null);
+          renderTimeline(); return;
+        }
+      } catch (e) { /* nächsten Stream versuchen */ }
     }
     S.snapLive = true; const img = $('snapLive'); img.style.display = 'block'; swapImg(img, tileUrl(S.cam, 1280 * IMG_K)); busy(false);
     renderTimeline();
@@ -408,14 +433,17 @@
     S.live = false; S.cursor = t; updatePills(); renderTimeline();
     if (S.src === 'reolink') return playReolinkAt(t);
     if (!S.cam.protectId || !S.protectOk) { stopVideo(); showErr(A.protectReady() ? 'UniFi Protect ist nicht erreichbar.' : 'Für die Daueraufnahme UniFi Protect am Handy unter „Einrichtung“ eintragen.'); return; }
-    stopVideo(); showErr(''); busy(true);
     const cs = Math.floor(t / CHUNK) * CHUNK;
-    S.chunk = { start: cs, prefetched: false, tried0: S.ch === 0 };
+    if (!(S.chunk && S.chunk.alt)) hold(P + '/p/snap?w=' + (1280 * IMG_K) + '&cam=' + S.cam.protectId + '&ts=' + Math.floor(t));
+    stopVideo(); showErr(''); busy(true);
+    const alt = S.chunk && S.chunk.alt;
+    S.chunk = { start: cs, prefetched: false, alt: false };
     vid.src = videoUrl(cs);
     vid.onloadedmetadata = () => { try { vid.currentTime = Math.max(0, (t - cs) / 1000); } catch (e) {} vid.play().catch(() => {}); };
-    vid.onplaying = () => { busy(false); hideScrub(); };
+    vid.onplaying = () => { busy(false); hideScrub(); reveal(); };
     vid.onerror = () => {
-      if (!S.chunk.tried0) { S.ch = 0; S.chunk.tried0 = true; return playAt(t); }
+      // Hohe Auflösung (Kanal 0) zuerst; gibt es die nicht, mittlere (Kanal 1).
+      if (!alt) { S.ch = S.ch === 0 ? 1 : 0; S.chunk = { alt: true }; return playAt(t); }
       fetch(P + '/p/status').then((r) => r.json()).then((s) => showErr((s && s.error) || 'Für diese Zeit gibt es keine Aufnahme.')).catch(() => showErr('Video konnte nicht geladen werden.'));
     };
     vid.onended = () => { const n = cs + CHUNK; if (n < Date.now() - 6000) playAt(n); else playLive(); };
@@ -428,7 +456,7 @@
   }
 
   async function playReolinkAt(t) {
-    stopVideo(); showErr(''); busy(true);
+    hold(''); stopVideo(); showErr(''); busy(true);
     const files = await reolinkFiles(S.cam, startOfDay(t));
     let f = files.find((x) => x.start <= t && x.end >= t) || files.find((x) => x.start > t);
     if (!f) { busy(false); showErr('Reolink hat zu dieser Zeit keine Aufnahme (nimmt nur bei Ereignissen auf).'); return; }

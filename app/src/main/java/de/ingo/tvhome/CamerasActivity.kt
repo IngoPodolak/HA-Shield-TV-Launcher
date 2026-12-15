@@ -63,7 +63,11 @@ class CamerasActivity : Activity() {
             textZoom = 100
         }
         web.addJavascriptInterface(Host(), "Android")
-        web.webChromeClient = WebChromeClient()
+        web.webChromeClient = object : WebChromeClient() {
+            // Kein graues Play-Symbol, solange das Video lädt
+            override fun getDefaultVideoPoster(): android.graphics.Bitmap =
+                android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
+        }
         web.webViewClient = WebViewClient()
         setContentView(web)
         @Suppress("DEPRECATION")
