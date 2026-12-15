@@ -58,25 +58,31 @@ section { position: absolute; inset: 0; }
 #chips .chip.on { background: #e8eaed; }
 #chips .sep { width: 8px; }
 /* Streifen: rechts, oben und unten mit Abstand, damit er nicht angeschnitten wird */
-#strip { position: absolute; right: 44px; top: 120px; bottom: 60px; width: 150px; }
-#lineBar { position: absolute; right: 22px; top: 0; bottom: 0; width: 12px; border-radius: 6px; background: rgba(60,66,76,.85); overflow: hidden; }
+#strip { position: absolute; right: 44px; top: 120px; height: 900px; width: 150px; overflow: hidden; }
+#lineBar { position: absolute; right: 22px; top: 6px; bottom: 6px; width: 12px; border-radius: 6px; background: rgba(60,66,76,.85); overflow: hidden; }
+#segs, #lineMarks, #lineLbl, #cardMove { position: absolute; left: 0; top: 0; right: 0; height: 900px; will-change: transform; }
+#segs { top: -6px; }
 #lineBar i { position: absolute; left: 0; width: 12px; background: #2f6fd6; }
 #lineMarks i { position: absolute; right: 14px; width: 28px; height: 28px; margin-top: -14px; border-radius: 50%; border: 3px solid rgba(0,0,0,.55); }
 #lineLbl span { position: absolute; right: 50px; width: 90px; margin-top: -11px; text-align: right; font-size: 17px; font-weight: 600; color: #c9ced6; text-shadow: 0 1px 3px #000; }
 #lineLbl span::after { content: ""; position: absolute; right: -14px; top: 11px; width: 9px; height: 2px; background: #9aa1ab; }
-#playhead { position: absolute; right: 30px; width: 190px; height: 4px; margin-top: -2px; background: #fff; border-radius: 2px; box-shadow: 0 0 14px rgba(255,255,255,.7); }
-#bubble { position: absolute; right: 214px; margin-top: -24px; padding: 9px 16px; border-radius: 13px; background: #fff; color: #0e1013; font-size: 23px; font-weight: 800; white-space: nowrap; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
+#playhead { position: absolute; right: 30px; width: 150px; height: 4px; margin-top: -2px; background: #fff; border-radius: 2px; box-shadow: 0 0 14px rgba(255,255,255,.7); }
+#bubble { position: absolute; right: 84px; margin-top: -23px; padding: 8px 14px; border-radius: 12px; background: #fff; color: #0e1013; font-size: 22px; font-weight: 800; white-space: nowrap; box-shadow: 0 6px 20px rgba(0,0,0,.45); text-align: right; }
+#bubble small { display: block; font-size: 13px; font-weight: 700; margin-bottom: -2px; }
+#stepPill { position: absolute; right: 84px; padding: 5px 12px; border-radius: 999px; background: #4d9bff; color: #fff; font-size: 18px; font-weight: 800; display: none; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
 #bubble.fast { background: #4d9bff; color: #fff; }
 #strip.f { outline: none !important; box-shadow: none; }
 #strip.f #lineBar { box-shadow: 0 0 0 4px #4d9bff, 0 0 26px rgba(77,155,255,.6); }
 /* Ereigniskarten links vom Streifen */
-#cards { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none; }
+#tlClip { position: absolute; left: 0; top: 120px; width: 1920px; height: 900px; overflow: hidden; pointer-events: none; }
+#cardMove { width: 1920px; }
+#cards { position: absolute; left: 0; top: 0; width: 1920px; height: 900px; }
 .card { position: absolute; width: 300px; height: 66px; border-radius: 14px; background: rgba(34,38,46,.82); display: flex; align-items: center; gap: 12px; padding: 5px; }
 .card .th { width: 96px; height: 56px; border-radius: 10px; background: #23272d center/cover no-repeat; flex: none; border: 3px solid transparent; }
 .card.f { outline-offset: 2px; background: rgba(48,54,64,.95); }
 .card .t { font-size: 18px; font-weight: 700; display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .card .s { font-size: 14px; color: #a7aeb8; margin-top: 2px; white-space: nowrap; }
-#links { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none; overflow: visible; }
+#links { position: absolute; left: 0; top: 0; width: 1920px; height: 900px; pointer-events: none; overflow: visible; }
 /* Vorschau beim Spulen */
 #preview { position: absolute; right: 560px; width: 448px; height: 252px; margin-top: -126px; border-radius: 14px; overflow: hidden; border: 4px solid #4d9bff; background: #000; box-shadow: 0 12px 40px rgba(0,0,0,.6); display: none; }
 #preview img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
@@ -91,3 +97,4 @@ section { position: absolute; inset: 0; }
 video::-webkit-media-controls, video::-webkit-media-controls-overlay-play-button, video::-webkit-media-controls-start-playback-button { display: none !important; -webkit-appearance: none; }
 #busy.mini { inset: auto; left: 48px; bottom: 80px; width: 64px; height: 64px; background: transparent; }
 #busy.mini .spin { width: 40px; height: 40px; border-width: 4px; }
+#bubble.peek { background: rgba(232,234,237,.85); }

@@ -485,7 +485,7 @@
     S.src = (cam.protectId && S.protectOk) || !cam.reolink ? 'unifi' : 'reolink';
     if (src === 'reolink' && cam.reolink && !(cam.protectId && S.protectOk)) S.src = 'reolink';
     S.day = startOfDay(t || Date.now()); S.cursor = t || Date.now(); S.zoom = t ? 2 : 1;
-    S.one = { row: 'line', chip: 0, card: 0 };
+    S.one = { row: 'line', chip: 0, ev: null }; S.peek = null; TL.disp = 0; TL.dirty = true;
     S.userZoom = false;
     renderChips(); updatePills();
     S.dayEvents = []; renderTimeline();
@@ -542,17 +542,42 @@
   }
   const yOf = (t, a, b) => ST_TOP + ((b - t) / (b - a)) * ST_H;
 
-  let lastTl = 0;
-  function renderTimeline(fromPlayback) {
+  // Der Zeitstrahl wird für ein großzügiges Fenster (±1,5 Zeitspannen) einmal aufgebaut und dann nur noch
+  // per CSS-Verschiebung gleitend bewegt – so läuft Spulen flüssig wie in der Protect-App.
+  const TL = { anchor: 0, span: 0, disp: 0, dirty: true, raf: 0, last: 0 };
+  const viewTarget = () => (S.peek != null ? S.peek : (S.live ? Date.now() : S.cursor));
+  function renderTimeline(light) {
     if (S.view !== 'one') return;
-    if (fromPlayback && Date.now() - lastTl < 400) return;
-    lastTl = Date.now();
-    const [a, b] = windowRange(); const now = Date.now();
-    const ry = (t) => yOf(t, a, b) - ST_TOP; // relativ im Streifen
+    if (!light) TL.dirty = true;
+    if (!TL.raf) { TL.last = performance.now(); TL.raf = requestAnimationFrame(tlFrame); }
+  }
+  function tlFrame(now) {
+    TL.raf = 0;
+    if (S.view !== 'one') return;
+    const span = ZOOMS[S.zoom][1]; const target = viewTarget();
+    const dt = Math.min(100, now - TL.last); TL.last = now;
+    if (!TL.disp || TL.span !== span || Math.abs(target - TL.disp) > span * 3) TL.disp = target; // Sprung statt endlosem Gleiten
+    else TL.disp += (target - TL.disp) * (1 - Math.exp(-dt / 75));
+    if (Math.abs(target - TL.disp) < span / 4000) TL.disp = target;
+    if (TL.dirty || TL.span !== span || Math.abs(TL.disp - TL.anchor) > span * 0.9) buildTimeline(span);
+    const ty = ((TL.disp - TL.anchor) / span) * ST_H;
+    const tf = 'translate3d(0,' + ty.toFixed(1) + 'px,0)';
+    $('segs').style.transform = tf; $('lineMarks').style.transform = tf; $('lineLbl').style.transform = tf; $('cardMove').style.transform = tf;
+    const cur = S.peek != null ? S.peek : viewTarget(); const tnow = Date.now();
+    const bub = $('bubble');
+    bub.innerHTML = (startOfDay(cur) === startOfDay(tnow) ? '' : '<small>' + dayLabel(startOfDay(cur)) + '</small>') + (S.live && S.peek == null ? '● ' : '') + (S.peek != null ? hm(cur) : hms(cur));
+    bub.className = S.scrubbing ? 'fast' : (S.peek != null ? 'peek' : '');
+    const sp = $('stepPill'); sp.textContent = S.stepTxt || ''; sp.style.display = S.scrubbing && S.stepTxt ? 'block' : 'none';
+    if (TL.disp !== target) TL.raf = requestAnimationFrame(tlFrame);
+  }
+  function buildTimeline(span) {
+    TL.dirty = false; TL.span = span; TL.anchor = TL.disp;
+    const A = TL.anchor; const a = A - span * 1.5, b = A + span * 1.5; const now = Date.now();
+    const ry = (t) => ST_H / 2 + ((A - t) / span) * ST_H; // relativ im Streifen
     // Aufnahmen
-    const bar = $('lineBar'); bar.innerHTML = '';
-    const seg = (t0, t1) => { const top = Math.max(0, ry(t1)); const bot = Math.min(ST_H, ry(t0)); if (bot > top) { const i = el('i'); i.style.top = top + 'px'; i.style.height = Math.max(3, bot - top) + 'px'; bar.appendChild(i); } };
-    if (S.src === 'unifi' && S.cam.protectId && S.protectOk) seg(Math.max(a, S.day - DAY * 30), Math.min(b, now));
+    const bar = $('segs'); bar.innerHTML = '';
+    const seg = (t0, t1) => { const top = ry(t1), bot = ry(t0); if (bot > top) { const i = el('i'); i.style.top = top + 'px'; i.style.height = Math.max(3, bot - top) + 'px'; bar.appendChild(i); } };
+    if (S.src === 'unifi' && S.cam.protectId && S.protectOk) seg(Math.max(a, now - DAY * 30), Math.min(b, now));
     else if (S.src === 'reolink') {
       [S.day - DAY, S.day, S.day + DAY].forEach((d) => (S.reolinkFiles[S.cam.key + '|' + d] || { files: [] }).files.forEach((f) => { if (f.end >= a && f.start <= b) seg(f.start, f.end); }));
     }
@@ -562,79 +587,89 @@
     vis.forEach((e) => { const m = el('i'); m.style.top = ry(e.start) + 'px'; m.style.background = TYPES[e.type][1]; marks.appendChild(m); });
     // Uhrzeiten
     const lbl = $('lineLbl'); lbl.innerHTML = '';
-    const span = b - a; const step = span >= DAY ? 3 * 36e5 : span >= 216e5 ? 36e5 : span >= 36e5 ? 6e5 : 6e4;
+    const step = span >= DAY ? 3 * 36e5 : span >= 216e5 ? 36e5 : span >= 36e5 ? 6e5 : 6e4;
     for (let t = Math.ceil(a / step) * step; t <= b; t += step) {
-      const y = ry(t);
-      if (Math.abs(y - ST_H / 2) < 26) continue; // nicht unter der Zeit-Blase
-      const s2 = el('span'); s2.style.top = y + 'px'; s2.textContent = hm(t); lbl.appendChild(s2);
+      const s2 = el('span'); s2.style.top = ry(t) + 'px'; s2.textContent = hm(t); lbl.appendChild(s2);
     }
-    $('playhead').style.top = ST_MID + 'px';
-    const bub = $('bubble'); bub.style.top = ST_MID + 'px';
-    const cur = S.live ? now : S.cursor;
-    bub.textContent = (S.live ? '● LIVE  ' : '') + ((S.scrubbing && S.stepTxt) ? S.stepTxt + ' · ' : '') + (S.day === startOfDay(now) || S.live ? '' : dayLabel(startOfDay(cur)) + ' · ') + hms(cur);
-    bub.className = S.scrubbing ? 'fast' : '';
-    renderCards(vis, a, b);
+    $('playhead').style.top = ST_MID + 'px'; $('bubble').style.top = ST_MID + 'px'; $('stepPill').style.top = (ST_MID - 58) + 'px';
+    renderCards(vis, ry);
     updatePills();
   }
 
   /** Ereigniskarten (Vorschaubild + Art + Quelle + Uhrzeit) links neben dem Streifen, ohne Überlappung. */
-  function renderCards(vis, a, b) {
+  function renderCards(vis, ry) {
     const box = $('cards'); box.innerHTML = '';
     const svg = $('links'); while (svg.firstChild) svg.removeChild(svg.firstChild);
     const list = vis.slice().sort((x, y) => y.start - x.start); // oben neu
     const H = 66, GAP = 8; const placed = [];
-    let lastBottom = ST_TOP - GAP;
+    let lastBottom = -1e9;
     list.forEach((e) => {
-      let y = yOf(e.start, a, b) - H / 2;
+      let y = ry(e.start) - H / 2;
       if (y < lastBottom + GAP) y = lastBottom + GAP;
-      if (y < ST_MID + 34 && y + H > ST_MID - 34) y = ST_MID + 34; // Platz für die Zeit-Blase
-      if (y + H > ST_BOT) return;
       lastBottom = y + H;
       placed.push({ e, y });
     });
-    S._cards = placed.map((p) => p.e);
-    if (S.one.card >= S._cards.length) S.one.card = S._cards.length - 1;
-    const X = 1920 - 44 - 150 - 24 - 300; // links vom Streifen
-    placed.forEach((p, i) => {
+    S._cardEls = new Map();
+    const X = 1920 - 44 - 150 - 64 - 300; // links vom Streifen, Platz für die Zeit-Blase
+    placed.forEach((p) => {
       const e = p.e;
       const c = el('div', 'card');
       c.style.left = X + 'px'; c.style.top = p.y + 'px';
       const src = e.both ? 'UniFi + Reolink' : e.src === 'reolink' ? 'Reolink' : 'UniFi';
       c.innerHTML = '<div class="th" style="border-color:' + TYPES[e.type][1] + (e.thumb ? ';background-image:url(\'' + e.thumb + '\')' : '') + '"></div><div><div class="t"><span class="dot" style="background:' + TYPES[e.type][1] + '"></span>' + TYPES[e.type][0] + '</div><div class="s">' + src + ' · ' + hm(e.start) + '</div></div>';
-      box.appendChild(c);
+      box.appendChild(c); S._cardEls.set(e, c);
       const ln = document.createElementNS('http://www.w3.org/2000/svg', 'line');
       ln.setAttribute('x1', X + 300); ln.setAttribute('y1', p.y + H / 2);
-      ln.setAttribute('x2', 1920 - 44 - 22 - 14); ln.setAttribute('y2', yOf(e.start, a, b));
+      ln.setAttribute('x2', 1920 - 44 - 22 - 14); ln.setAttribute('y2', ry(e.start));
       ln.setAttribute('stroke', 'rgba(200,206,214,.45)'); ln.setAttribute('stroke-width', '2');
       svg.appendChild(ln);
     });
     oneFocus();
   }
+  // Ereignisse in Kartenreihenfolge (oben neu)
+  const evOrder = () => S.dayEvents.slice().sort((x, y) => y.start - x.start);
 
   function oneFocus() {
     document.querySelectorAll('.f').forEach((e) => e.classList.remove('f'));
     const r = S.one.row;
     if (r === 'line') $('strip').classList.add('f');
     else if (r === 'chips') { const c = (S._chips || [])[S.one.chip]; if (c) c.el.classList.add('f'); }
-    else if (r === 'cards') { const t = $('cards').children[S.one.card]; if (t) t.classList.add('f'); else { S.one.row = 'line'; oneFocus(); } }
+    else if (r === 'cards') { const t = S._cardEls && S._cardEls.get(S.one.ev); if (t) t.classList.add('f'); }
   }
 
   // Spulen: Vorschau wie ein Bild am Zeiger
-  let previewT = null; let commitT = null;
-  function hideScrub() { $('preview').style.display = 'none'; }
+  let commitT = null, prefT = null;
+  const PV = { busy: false, want: '', shown: '', cache: new Map() };
+  function hideScrub() { $('preview').style.display = 'none'; PV.want = ''; }
+  function scrubFrameUrl(t) {
+    if (S.src === 'unifi' && S.cam.protectId && S.protectOk) {
+      const q = S.stepMs && S.stepMs >= 6e4 ? 5000 : 1000; // grob gerastert, damit schon geladene Bilder wiederverwendet werden
+      return P + '/p/snap?w=' + (640 * IMG_K) + '&cam=' + S.cam.protectId + '&ts=' + Math.round(t / q) * q;
+    }
+    const f = ((S.reolinkFiles[S.cam.key + '|' + startOfDay(t)] || { files: [] }).files).reduce((best, x) => (!best || Math.abs(x.start - t) < Math.abs(best.start - t) ? x : best), null);
+    return f && f.thumb ? P + '/h/img?path=' + encodeURIComponent(f.thumb) : '';
+  }
   function showPreview() {
     const pv = $('preview'); pv.style.top = ST_MID + 'px';
     $('scrubTime').textContent = hms(S.cursor);
-    clearTimeout(previewT);
-    previewT = setTimeout(() => {
-      let u = '';
-      if (S.src === 'unifi' && S.cam.protectId && S.protectOk) u = P + '/p/snap?w=' + (960 * IMG_K) + '&cam=' + S.cam.protectId + '&ts=' + Math.floor(S.cursor);
-      else {
-        const f = ((S.reolinkFiles[S.cam.key + '|' + startOfDay(S.cursor)] || { files: [] }).files).reduce((best, x) => (!best || Math.abs(x.start - S.cursor) < Math.abs(best.start - S.cursor) ? x : best), null);
-        if (f && f.thumb) u = P + '/h/img?path=' + encodeURIComponent(f.thumb);
-      }
-      if (u) { const im = $('scrubImg'); const n = new Image(); n.onload = () => { if (S.scrubbing) { im.src = u; pv.style.display = 'block'; } }; n.src = u; }
-    }, 140);
+    PV.want = scrubFrameUrl(S.cursor);
+    pumpPreview();
+  }
+  // Immer nur ein Bild gleichzeitig laden; danach sofort das jeweils aktuellste – so folgt die Vorschau dem Spulen laufend.
+  function pumpPreview() {
+    if (!S.scrubbing || !PV.want) return;
+    const url = PV.want; const pv = $('preview'); const im = $('scrubImg');
+    if (PV.cache.has(url)) { if (PV.shown !== url) { im.src = url; PV.shown = url; } pv.style.display = 'block'; return; }
+    if (PV.busy) return;
+    PV.busy = true;
+    const n = new Image();
+    const done = (ok) => {
+      PV.busy = false;
+      if (ok) { PV.cache.set(url, 1); if (PV.cache.size > 300) PV.cache.delete(PV.cache.keys().next().value); if (S.scrubbing) { im.src = url; PV.shown = url; pv.style.display = 'block'; } }
+      if (S.scrubbing && PV.want !== url) pumpPreview();
+    };
+    n.onload = () => done(true); n.onerror = () => done(false);
+    n.src = url;
   }
   /** Spulen wie in der UniFi-App: erst fein, schneller bei schnellem Drücken oder Gedrückthalten. */
   const STEPS = [5e3, 1e4, 3e4, 6e4, 3e5, 9e5, 18e5];
@@ -650,21 +685,24 @@
       lvl = Math.min(STEPS.length - 1, Math.floor(S.combo / 2));
     }
     S.lastDir = dir; S.lastPress = now;
-    const step = STEPS[lvl];
+    const step = STEPS[lvl]; S.stepMs = step;
     S.stepTxt = (dir < 0 ? '▼ ' : '▲ ') + stepLabel(step);
     S.cursor = Math.max(now - 30 * DAY, Math.min(now, S.cursor + dir * step));
     const nd = startOfDay(S.cursor);
     if (nd !== S.day) { S.day = nd; renderChips(); S.dayEvents = []; loadDayEvents(); }
     const want = step <= 1e4 ? 3 : step <= 6e4 ? 2 : step <= 3e5 ? 1 : 0;
-    if (!S.userZoom && S.zoom !== want && (want > S.zoom || S.combo === 0)) { S.zoom = Math.max(S.zoom, want); renderChips(); }
-    renderTimeline(); showPreview();
-    clearTimeout(commitT);
-    commitT = setTimeout(commitScrub, 1100);
+    if (!S.userZoom && S.zoom !== want && (want > S.zoom || S.combo === 0)) { S.zoom = Math.max(S.zoom, want); renderChips(); TL.dirty = true; }
+    renderTimeline(true); showPreview();
+    clearTimeout(commitT); clearTimeout(prefT);
+    // kurz Pause beim Spulen: Video für diese Stelle schon vorladen, damit es danach sofort läuft
+    prefT = setTimeout(() => { if (S.scrubbing && S.src === 'unifi' && S.cam.protectId && S.protectOk) { const cs = Math.floor(S.cursor / CHUNK) * CHUNK; fetch(videoUrl(cs), { headers: { Range: 'bytes=0-1' } }).catch(() => {}); } }, 350);
+    commitT = setTimeout(commitScrub, 900);
   }
   function commitScrub() {
     clearTimeout(commitT);
     if (!S.scrubbing) return;
     S.scrubbing = false; S.stepTxt = '';
+    if (PV.shown) hold(PV.shown); // Vorschaubild im Vollbild stehen lassen, bis das Video läuft
     playAt(S.cursor);
   }
 
@@ -687,14 +725,21 @@
     const r = S.one.row;
     if (r === 'line') {
       if (k === 'up' || k === 'down') { scrub(k === 'up' ? 1 : -1, repeat); return; }
-      if (k === 'left') { if ((S._cards || []).length) { S.one.row = 'cards'; const cur = S.live ? Date.now() : S.cursor; let i = S._cards.findIndex((e) => e.start <= cur); S.one.card = i < 0 ? S._cards.length - 1 : i; } else S.one.row = 'chips'; }
+      if (k === 'left') {
+        const L = evOrder();
+        if (L.length) { const cur = S.live ? Date.now() : S.cursor; S.one.ev = L.find((e) => e.start <= cur) || L[L.length - 1]; S.one.row = 'cards'; S.peek = S.one.ev.start; renderTimeline(true); }
+        else S.one.row = 'chips';
+      }
       else if (k === 'ok') { if (S.scrubbing) commitScrub(); else if (S.live) { S.cursor = Date.now() - 60000; playAt(S.cursor); } else { if (vid.paused) vid.play().catch(() => {}); else vid.pause(); } return; }
     } else if (r === 'cards') {
-      const n = (S._cards || []).length;
-      if (k === 'up') { if (S.one.card > 0) S.one.card--; else S.one.row = 'chips'; }
-      else if (k === 'down' && S.one.card < n - 1) S.one.card++;
-      else if (k === 'right') S.one.row = 'line';
-      else if (k === 'ok') { const e = S._cards[S.one.card]; if (e) { if (e.src === 'reolink' && !(S.cam.protectId && S.protectOk) && S.src !== 'reolink') { S.src = 'reolink'; renderChips(); } S.one.row = 'line'; playAt(e.start - 3000); } }
+      // Auswahl wandert durch alle Ereignisse, der Zeitstrahl gleitet mit
+      const L = evOrder(); const i = L.indexOf(S.one.ev);
+      const leave = () => { S.peek = null; renderTimeline(true); };
+      if (k === 'up') { if (i > 0) S.one.ev = L[i - 1]; else { S.one.row = 'chips'; leave(); } }
+      else if (k === 'down' && i < L.length - 1) S.one.ev = L[i + 1];
+      else if (k === 'right') { S.one.row = 'line'; leave(); }
+      else if (k === 'ok') { const e = S.one.ev; if (e) { if (e.src === 'reolink' && !(S.cam.protectId && S.protectOk) && S.src !== 'reolink') { S.src = 'reolink'; renderChips(); } S.one.row = 'line'; S.peek = null; playAt(e.start - 3000); } }
+      if (S.one.row === 'cards' && S.one.ev) { S.peek = S.one.ev.start; renderTimeline(true); }
     } else if (r === 'chips') {
       const n = (S._chips || []).length;
       if (k === 'left' && S.one.chip > 0) S.one.chip--;
@@ -721,7 +766,7 @@
 
   window.camBack = function () {
     if (S.view === 'one') {
-      if (S.one.row !== 'line') { S.one.row = 'line'; oneFocus(); return true; }
+      if (S.one.row !== 'line') { S.one.row = 'line'; S.peek = null; renderTimeline(true); oneFocus(); return true; }
       if (S.scrubbing) { S.scrubbing = false; hideScrub(); playLive(); return true; }
       closeOne(); return true;
     }
@@ -744,7 +789,7 @@
     if (target) openOne(target, t);
     await evP;
     setInterval(() => { if (S.view === 'ov') refreshOverviewEvents(); else if (S.day === startOfDay(Date.now())) loadDayEvents(); }, 60000);
-    setInterval(() => { if (S.view === 'one' && S.live && !S.scrubbing) { S.cursor = Date.now(); renderTimeline(); } }, 1000);
+    setInterval(() => { if (S.view === 'one' && S.live && !S.scrubbing) { S.cursor = Date.now(); renderTimeline(true); } }, 1000);
     // Zugriffsschlüssel der Kamerabilder erneuern sich in Home Assistant regelmäßig
     setInterval(() => { HA.listStates().then((l) => l.forEach((x) => { HA.states[x.entity_id] = x; })).catch(() => {}); }, 120000);
   }
