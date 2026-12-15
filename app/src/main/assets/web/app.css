@@ -121,11 +121,12 @@ body.layout-list #topicons { display: none; }
 body.labels-off .app .lbl { display: none; }
 body.labels-off .app .ico { width: 3.6vw; height: 3.6vw; }
 .app .ico.ico-mono img { filter: drop-shadow(0 1px 6px rgba(0,0,0,.25)); }
-.app .ico.ico-mono { width: 4.4vw; height: 4.4vw; }
-body.labels-off .app .ico.ico-mono { width: 5.2vw; height: 5.2vw; }
+.app .ico.ico-mono { width: 11vw; height: 4.4vw; }
+.ico.ico-mono img { width: 100%; height: 100%; object-fit: contain; }
+body.labels-off .app .ico.ico-mono { width: 11.5vw; height: 5.2vw; }
 .ico.ico-color img { border-radius: 22%; }
 .app .ico.ico-color { width: 3.6vw; height: 3.6vw; }
-.litem .ico.ico-mono { width: 2.9vw; height: 2.9vw; }
+.litem .ico.ico-mono { width: 6.6vw; height: 2.9vw; }
 /* TV-Banner: breite Bilder statt Symbol, der Name steht schon im Banner */
 .app .ico.ico-banner { width: 11vw; height: 6.2vw; }
 .app.has-banner { gap: .4vw; }
@@ -354,3 +355,4 @@ body.move-mode #movehint { opacity: 1; }
 /* Einstellungen: schwebendes Panel rechts */
 .modal.side { justify-content: flex-end; align-items: center; background: linear-gradient(to left, rgba(0,0,0,.5), rgba(0,0,0,.12) 65%); }
 .modal.side .sheet { width: 35vw; height: calc(100vh - 6vw); max-height: none; margin-right: 3vw; border-radius: 2.2vw; border-width: 1px; padding: 2.4vw 1.7vw 1.5vw; }
+.tile .ico.ico-mono { width: 9vw; height: 3.4vw; }

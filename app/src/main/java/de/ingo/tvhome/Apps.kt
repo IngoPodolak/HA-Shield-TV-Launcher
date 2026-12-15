@@ -142,12 +142,12 @@ object Apps {
             fg.draw(Canvas(bmp))
             src = bmp
         }
-        val first = src?.let { toWhite(it, size, size) }
+        val first = src?.let { toWhite(it, size, size, tight = true) }
         if (first != null) return first
-        return toWhite(render(d, size, size), size, size)
+        return toWhite(render(d, size, size), size, size, tight = true)
     }
 
-    fun toWhite(bmp: Bitmap, outW: Int, outH: Int, allowGray: Boolean = true, knockout: Boolean = false): Bitmap? {
+    fun toWhite(bmp: Bitmap, outW: Int, outH: Int, allowGray: Boolean = true, knockout: Boolean = false, tight: Boolean = false): Bitmap? {
         val w = bmp.width; val h = bmp.height
         val px = IntArray(w * h)
         bmp.getPixels(px, 0, w, 0, 0, w, h)
@@ -341,6 +341,14 @@ object Apps {
         val pad = outH / 40
         val scale = minOf((outW - 2 * pad).toFloat() / cw, (outH - 2 * pad).toFloat() / ch)
         val sw = (cw * scale).toInt().coerceAtLeast(1); val sh = (ch * scale).toInt().coerceAtLeast(1)
+        if (tight) {
+            // Eng zugeschnitten im eigenen Seitenverhältnis: breite Schriftzüge (NETFLIX, plex …) dürfen in die Breite gehen.
+            val ts = minOf(outW * 2.5f / cw, outH.toFloat() / ch)
+            val tw = (cw * ts).toInt().coerceAtLeast(1); val th = (ch * ts).toInt().coerceAtLeast(1)
+            val tb = Bitmap.createBitmap(tw + 2 * pad, th + 2 * pad, Bitmap.Config.ARGB_8888)
+            Canvas(tb).drawBitmap(Bitmap.createScaledBitmap(crop, tw, th, true), pad.toFloat(), pad.toFloat(), null)
+            return tb
+        }
         val outBmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
         Canvas(outBmp).drawBitmap(Bitmap.createScaledBitmap(crop, sw, sh, true), ((outW - sw) / 2).toFloat(), ((outH - sh) / 2).toFloat(), null)
         return outBmp

@@ -200,7 +200,7 @@
       (ev || []).forEach((e) => {
         const cam = cams.find((c) => c.protectId === e.camera);
         if (!cam) return;
-        out.push({ cam, src: 'unifi', id: e.id, type: protectType(e), start: e.start, end: e.end || e.start, thumb: P + '/p/thumb?w=360&id=' + encodeURIComponent(e.id), crop: e.crop || '' });
+        out.push({ cam, src: 'unifi', id: e.id, type: protectType(e), start: e.start, end: e.end || e.start, thumb: P + '/p/thumb?w=360&id=' + encodeURIComponent(e.id), closeup: ['person', 'vehicle', 'animal', 'package', 'face'].includes(protectType(e)) });
       });
     }
     for (const cam of cams.filter((c) => c.reolink && c.reolink.base)) {
@@ -219,8 +219,7 @@
       if (d) {
         if (d.type === 'motion' && e.type !== 'motion') d.type = e.type;
         if (!d.file && e.file) d.file = e.file;
-        if (!d.thumb || (d.src === 'reolink' && e.src === 'unifi')) d.thumb = e.thumb || d.thumb;
-        if (!d.crop && e.crop) d.crop = e.crop;
+        if (!d.thumb || (d.src === 'reolink' && e.src === 'unifi')) { d.thumb = e.thumb || d.thumb; d.closeup = !!e.closeup; }
         if (!d.id && e.id) d.id = e.id;
         d.both = true;
         continue;
@@ -817,28 +816,13 @@
       const t = TYPES[e.type]; const src = e.both ? 'UniFi + Reolink' : e.src === 'reolink' ? 'Reolink' : 'UniFi';
       const full = evThumbUrl(e, Math.round(w * 1.4 * IMG_K));
       const tile = el('div', 'evt');
-      let media;
-      if (e.crop) {
-        // Erkanntes groß, Gesamtbild klein in der Ecke
-        media = '<div class="th crop"><img class="bg" loading="lazy" src="' + full + '"><img class="obj" loading="lazy" src="' + P + '/p/crop?w=' + Math.round(w * 1.2 * IMG_K) + '&id=' + encodeURIComponent(e.crop) + '"><div class="mini"><img loading="lazy" src="' + full + '"></div>';
-      } else media = '<div class="th"><img class="full" loading="lazy" src="' + full + '">';
-      tile.innerHTML = media + '<div class="badge" style="background:' + t[1] + '">' + t[0] + '</div><div class="srcb">' + src + '</div><div class="dur">' + durTxt(e) + '</div></div>' +
+      // Protect liefert bei erkannten Personen/Fahrzeugen schon eine Nahaufnahme → dann das Gesamtbild klein in die Ecke.
+      // Bei Bewegung/Klingeln (ohnehin Gesamtbild) und bei Reolink kein zusätzliches kleines Bild.
+      const miniUrl = e.closeup && e.cam.protectId && S.protectOk ? P + '/p/snap?w=' + Math.round(w * 0.6 * IMG_K) + '&cam=' + e.cam.protectId + '&ts=' + Math.floor(e.start + 1500) : '';
+      tile.innerHTML = '<div class="th"><img class="full" loading="lazy" src="' + full + '">' + (miniUrl ? '<div class="mini"><img loading="lazy" src="' + miniUrl + '"></div>' : '') +
+        '<div class="badge" style="background:' + t[1] + '">' + t[0] + '</div><div class="srcb">' + src + '</div><div class="dur' + (miniUrl ? ' l' : '') + '">' + durTxt(e) + '</div></div>' +
         '<div class="cap"><span class="dot" style="background:' + t[1] + '"></span>' + t[0] + ' · ' + esc(e.cam.name) + '</div><div class="sub">' + hm(e.start) + ' Uhr · ' + src + '</div>';
-      const ob = tile.querySelector('img.obj');
-      if (ob) {
-        // Kein echter Ausschnitt (Protect liefert dann das Gesamtbild) → nur das Gesamtbild, ohne doppeltes Mini-Bild.
-        const noCrop = () => { const th = ob.parentNode; if (!th) return; th.classList.remove('crop'); ob.remove(); const m = th.querySelector('.mini'); if (m) m.remove(); const bg = th.querySelector('.bg'); if (bg) bg.className = 'full'; };
-        ob.onerror = noCrop;
-        // Gleiches Seitenverhältnis wie das Gesamtbild (z. B. 4:3 bei der Klingel) → kein echter Ausschnitt.
-        const bg = tile.querySelector('img.bg');
-        const check = () => {
-          if (!ob.naturalWidth || !bg.naturalWidth) return;
-          const a = ob.naturalWidth / ob.naturalHeight; const af = bg.naturalWidth / bg.naturalHeight;
-          if (Math.abs(a - af) / af < 0.06) noCrop(); else if (a < 0.62) ob.classList.add('tall');
-        };
-        ob.onload = check; bg.addEventListener('load', check);
-        if (ob.complete) check();
-      }
+      const mi = tile.querySelector('.mini img'); if (mi) mi.onerror = () => mi.parentNode.remove();
       grid.appendChild(tile); E.tiles.push(tile);
     });
     if (!list.length) body.appendChild(el('div', 'evEmpty', E.loading ? 'Ereignisse werden geladen …' : 'Keine Ereignisse in den letzten ' + E.days + ' Tagen.'));

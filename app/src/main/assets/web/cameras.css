@@ -127,3 +127,4 @@ video::-webkit-media-controls, video::-webkit-media-controls-overlay-play-button
 .evEmpty { font-size: 26px; color: #8a919c; padding: 80px 0; }
 #evHint { left: 64px; }
 #evs .top { left: 64px; right: 64px; }
+.evt .dur.l { right: auto; left: 8px; }
