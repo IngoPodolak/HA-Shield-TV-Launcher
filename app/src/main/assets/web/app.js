@@ -64,6 +64,8 @@
   }
 
   const SETTINGS = [
+    { section: 'Version' },
+    { act: 'update', label: 'Nach Update suchen', icon: 'update', value: () => 'Version ' + Android.version() },
     { section: 'Home Assistant' },
     { act: 'login', label: 'Am Fernseher anmelden', icon: 'power', value: () => HA.status },
     { act: 'setup', label: 'Mit dem Handy anmelden (QR-Code)', icon: 'phone', value: () => '' },
@@ -161,7 +163,6 @@
     { act: 'testpopup', label: 'Popup testen', icon: 'bell', value: () => (Android.canOverlay() ? '' : 'Berechtigung fehlt') },
     { section: 'System' },
     { act: 'setup', label: 'Am Handy verwalten (Apps, Fotos)', icon: 'phone', value: () => '' },
-    { act: 'update', label: 'Nach Update suchen', icon: 'update', value: () => 'Version ' + Android.version() },
     { act: 'android', label: 'Android-Einstellungen', icon: 'android', value: () => '' }
   ]);
   function entityLabel(id) {

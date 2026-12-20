@@ -107,6 +107,9 @@ class HaService : Service() {
                         if (doorbell.isNotEmpty()) webSocket.send(
                             JSONObject().put("id", 1).put("type", "subscribe_trigger").put("trigger", trigger).toString()
                         )
+                        // Befehle aus Home Assistant (z. B. Update), Ereignis tv_launcher_command
+                        webSocket.send(JSONObject().put("id", 3).put("type", "subscribe_events").put("event_type", "tv_launcher_command").toString())
+                        Thread { report() }.start()
                         if (avatar) webSocket.send(
                             JSONObject().put("id", 2).put("type", "avatar/subscribe").put("display", AvatarOverlay.display(this@HaService)).toString()
                         )
@@ -119,7 +122,8 @@ class HaService : Service() {
                             main.postDelayed({ if (gen == generation) connect() }, 20_000)
                         }
                     }
-                    "event" -> if (msg.optInt("id") == 2) msg.optJSONObject("event")?.let { AvatarOverlay.message(this@HaService, it) }
+                    "event" -> if (msg.optInt("id") == 3) command(msg.optJSONObject("event")?.optJSONObject("data"))
+                        else if (msg.optInt("id") == 2) msg.optJSONObject("event")?.let { AvatarOverlay.message(this@HaService, it) }
                         else handleTrigger(msg.optJSONObject("event"))
                 }
             }
@@ -127,6 +131,30 @@ class HaService : Service() {
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) = scheduleRetry(gen, authed, urls.size)
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = scheduleRetry(gen, authed, urls.size)
         })
+    }
+
+    /** Befehl aus Home Assistant: {"command":"update"|"check", "device":"<Name>" (optional)} */
+    private fun command(d: JSONObject?) {
+        d ?: return
+        val dev = d.optString("device", "")
+        if (dev.isNotEmpty() && dev != deviceId() && dev != "all") return
+        when (d.optString("command")) {
+            "update" -> Thread { report(Updater.updateNow(this).ifEmpty { "Update wird installiert" }) }.start()
+            "check" -> Thread { report() }.start()
+        }
+    }
+
+    private fun deviceId() = android.os.Build.MODEL.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifEmpty { "tv" }
+
+    /** Version als Sensor in Home Assistant melden: sensor.tv_launcher_<gerät> */
+    private fun report(result: String = "") {
+        val info = try { JSONObject(Updater.check()) } catch (e: Exception) { JSONObject() }
+        val attr = JSONObject().put("friendly_name", "TV Launcher ${android.os.Build.MODEL}")
+            .put("icon", "mdi:television").put("device", deviceId())
+            .put("installed", BuildConfig.VERSION_CODE).put("latest", info.optInt("latest", 0))
+            .put("update_available", info.optBoolean("available")).put("last_result", result)
+            .put("command_event", "tv_launcher_command")
+        Ha.post(this, "/api/states/sensor.tv_launcher_${deviceId()}", JSONObject().put("state", BuildConfig.VERSION_CODE.toString()).put("attributes", attr))
     }
 
     private var urlIndex = 0

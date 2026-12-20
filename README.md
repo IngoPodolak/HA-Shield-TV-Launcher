@@ -40,6 +40,21 @@ Dort Home-Assistant-Adresse und Token eintragen, Geräte auswählen, Apps sortie
 
 Einstellungen → **Nach Update suchen**. Beim ersten Mal fragt Android, ob HA Shield TV Launcher Apps installieren darf.
 
+## Update aus Home Assistant
+
+Der Launcher meldet seine Version als Sensor `sensor.tv_launcher_<gerät>` (Attribute: installierte und neueste Version, Ergebnis des letzten Updates). Ein Update startest du mit dem Ereignis `tv_launcher_command`:
+
+```yaml
+action: event.fire
+data:
+  event_type: tv_launcher_command
+  event_data:
+    command: update   # oder check
+    device: shield    # optional, sonst alle Fernseher
+```
+
+Ohne Rückfrage installiert er nur, wenn das Netzwerk-Debugging an ist; sonst erscheint der Android-Installationsdialog am Fernseher.
+
 ## Zurück zur Original-Startseite
 
 ```
