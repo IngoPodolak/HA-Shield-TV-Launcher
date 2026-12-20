@@ -111,7 +111,14 @@ class HaService : Service() {
                             JSONObject().put("id", 2).put("type", "avatar/subscribe").put("display", AvatarOverlay.display(this@HaService)).toString()
                         )
                     }
-                    "result" -> if (msg.optInt("id") == 2) AvatarOverlay.status = if (msg.optBoolean("success")) "" else AvatarOverlay.MISSING
+                    "result" -> if (msg.optInt("id") == 2) {
+                        if (msg.optBoolean("success")) AvatarOverlay.status = ""
+                        else {
+                            // Kurz nach einem Neustart von Home Assistant ist die Integration evtl. noch nicht geladen: später neu verbinden
+                            AvatarOverlay.status = AvatarOverlay.MISSING
+                            main.postDelayed({ if (gen == generation) connect() }, 20_000)
+                        }
+                    }
                     "event" -> if (msg.optInt("id") == 2) msg.optJSONObject("event")?.let { AvatarOverlay.message(this@HaService, it) }
                         else handleTrigger(msg.optJSONObject("event"))
                 }

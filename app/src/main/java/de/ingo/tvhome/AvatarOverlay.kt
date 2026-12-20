@@ -210,7 +210,7 @@ object AvatarOverlay {
                 override fun shouldOverrideUrlLoading(view: WebView, r: WebResourceRequest) = !r.url.toString().startsWith("$base/")
                 override fun onReceivedError(view: WebView, r: WebResourceRequest, e: WebResourceError) { if (r.isForMainFrame) fail() }
                 override fun onReceivedHttpError(view: WebView, r: WebResourceRequest, e: WebResourceResponse) {
-                    if (r.isForMainFrame) { if (e.statusCode == 404) status = MISSING; fail() }
+                    if (r.isForMainFrame) fail() // beim nächsten Mal neu laden (z. B. nach einem Neustart von Home Assistant)
                 }
                 override fun onRenderProcessGone(view: WebView, d: RenderProcessGoneDetail): Boolean { fail(); return true }
             }
