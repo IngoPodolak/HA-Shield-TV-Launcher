@@ -1,0 +1,53 @@
+// Prüft den Avatar auf einem Android-TV-Emulator (läuft im Nachbau von Home Assistant aus dem Avatar-Repo).
+const { execSync } = require('child_process'), fs = require('fs'), path = require('path');
+const WebSocket = require(path.resolve('avatar/desktop/node_modules/ws'));
+const adb = (c) => { try { return execSync('adb ' + c, { maxBuffer: 5e7 }).toString(); } catch (e) { return 'FEHLER ' + e.message; } };
+const nap = (s) => new Promise((r) => setTimeout(r, s * 1000)), note = (t) => console.log('::notice::' + String(t).replace(/\n/g, ' ').slice(0, 900));
+const P = 'de.ingo.tvhome';
+const overlay = () => { const w = adb('shell dumpsys window windows').split(/Window #\d+/).filter((x) => x.includes(P) && x.includes('APPLICATION_OVERLAY')); return w.map((x) => ({ focusable: !/NOT_FOCUSABLE/.test(x), visible: /isOnScreen=true|mHasSurface=true/.test(x) })); };
+async function cdp(expr) {
+  const pid = adb(`shell pidof ${P}`).trim().split(' ')[0];
+  adb(`forward tcp:9333 localabstract:webview_devtools_remote_${pid}`);
+  const list = await (await fetch('http://127.0.0.1:9333/json')).json(), t = list.find((x) => x.url.includes('/avatar/screen'));
+  if (!t) return 'keine Seite: ' + list.map((x) => x.url);
+  return new Promise((ok) => { const s = new WebSocket(t.webSocketDebuggerUrl.replace('localhost', '127.0.0.1')); s.on('open', () => s.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: expr, returnByValue: true, awaitPromise: true } }))); s.on('message', (m) => { const r = JSON.parse(m); if (r.id === 1) { s.close(); ok(r.result.result?.value ?? JSON.stringify(r.result).slice(0, 300)); } }); s.on('error', (e) => ok('cdp ' + e.message)); });
+}
+const PAGE = `(()=>{const w=document.getElementById('a').shadowRoot?.querySelector('.w');return w?JSON.stringify({on:w.classList.contains('on'),l:w.dataset.l,st:w.dataset.st,say:w.querySelector('.say').textContent,chips:[...w.querySelectorAll('.chip')].map(x=>x.textContent),fokus:w.getRootNode().activeElement?.textContent,groesse:innerWidth+'x'+innerHeight,audio:!!window.AudioContext}):document.body.innerText})()`;
+(async () => {
+  const ok = [];
+  const want = (n, v) => { ok.push(!!v); note((v ? 'OK: ' : 'FEHLT: ') + n); };
+  note('WebView ' + adb('shell dumpsys webviewupdate').split('\n').find((x) => /Current WebView/.test(x)));
+  note('Installation: ' + adb(`install -r -g app.apk`).slice(-300)); adb(`shell appops set ${P} SYSTEM_ALERT_WINDOW allow`);
+  adb(`shell am start -n ${P}/.MainActivity`); await nap(20);
+  note('Prozess ' + adb(`shell pidof ${P}`) + ' Ports ' + adb('shell "cat /proc/net/tcp /proc/net/tcp6 | grep -i :223D"').slice(0, 200) + ' Absturz ' + adb('logcat -d -b crash').slice(-600));
+  adb('forward tcp:8765 tcp:8765');
+  const xml = adb(`shell run-as ${P} cat shared_prefs/tvhome.xml`), pin = /name="pin">(\d+)/.exec(xml)?.[1];
+  let pinned = pin;
+  for (let i = 0; i < 15 && !pinned; i++) { await nap(3); await fetch('http://127.0.0.1:8765/api/state').catch((e) => i || note(e.cause?.message || e.message)); pinned = /name="pin">(\d+)/.exec(adb(`shell run-as ${P} cat shared_prefs/tvhome.xml`))?.[1]; }
+  if (!pinned) note(adb(`shell run-as ${P} ls -R shared_prefs`) + xml.slice(0, 300));
+  want('PIN gelesen', pinned);
+  const set = (c) => fetch('http://127.0.0.1:8765/api/config?pin=' + pinned, { method: 'POST', body: JSON.stringify(c) }).then((r) => r.text());
+  await set({ haUrl: 'http://10.0.2.2:18123', haUrlAlt: [], haToken: 'x', doorbellEntity: '' }); await nap(8);
+  want('ausgeschaltet bleibt alles leer', !overlay().length);
+  await set({ avatarEnabled: true });
+  let up = false;
+  for (let i = 0; i < 60 && !up; i++) { await nap(2); const s = overlay(); if (!s.length) continue; const t = await cdp(PAGE).catch((e) => e.message); up = /"on":true/.test(t) && /PC für Sie da/.test(t); if (up || i % 10 === 9) note(t); }
+  want('Meldung erscheint über der App', up);
+  await nap(3);
+  want('mit Knopf bekommt sie die Fernbedienung', overlay()[0]?.focusable);
+  adb('shell input keyevent DPAD_RIGHT'); await nap(1);
+  const f = await cdp(PAGE); note(f); want('Pfeiltaste wählt den Knopf', /"fokus":"Sehr gut"/.test(f));
+  adb('shell input keyevent DPAD_CENTER'); await nap(3);
+  want('OK drückt ihn, danach verschwindet der Avatar', !overlay().length);
+  // zweite Meldung ohne Knopf: Film behält die Fernbedienung
+  await cdp(`avatarCommand('message',JSON.stringify({type:'show',id:'u',avatar:null}))`).catch(() => {});
+  await set({ avatarDisplay: 'shield' }); up = false;
+  for (let i = 0; i < 20 && !up; i++) { await nap(1); up = overlay()[0]?.focusable; }
+  want('neue Meldung nach Namenswechsel', up);
+  adb('shell input keyevent BACK'); await nap(3); want('Zurück schließt', !overlay().length);
+  await set({ avatarDisplay: 'tv' }); await nap(9); await set({ avatarEnabled: false }); await nap(3);
+  want('Ausschalten entfernt ihn sofort', !overlay().length);
+  const crash = adb('logcat -d -b crash'); want('kein Absturz', !crash.includes(P)); if (crash.includes(P)) note(crash.slice(-1500));
+  const js = adb('logcat -d -s chromium').split('\n').filter((x) => /CONSOLE/.test(x) && /rror/.test(x)).slice(-4); if (js.length) note(js.join(' '));
+  fs.writeFileSync(process.env.AVATAR_TEST + '/result.json', JSON.stringify({ visible: ok.every(Boolean), link: 'up', tray: true }));
+})().catch((e) => { note('FEHLER ' + e.stack); process.exit(1); });

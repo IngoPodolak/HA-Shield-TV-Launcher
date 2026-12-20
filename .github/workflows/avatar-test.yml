@@ -1,0 +1,38 @@
+name: Avatar auf Android TV prüfen
+on:
+  push:
+    branches: [avatar-test]
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: IngoPodolak/Avatar
+          path: avatar
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.9" }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick file && bash tools/fetch_backgrounds.sh
+      - name: APK bauen
+        run: |
+          set -o pipefail
+          if ! gradle :app:assembleDebug --console=plain 2>&1 | tee build.log; then
+            grep -E "^e: " build.log | head -8 | while read -r l; do echo "::error::$l"; done
+            exit 1
+          fi
+          cp app/build/outputs/apk/debug/app-debug.apk app.apk
+      - run: cd avatar/desktop && npm ci --ignore-scripts
+      - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: android-tv
+          arch: x86
+          profile: tv_1080p
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: sed -i 's/, 150000)/, 600000)/' avatar/desktop/test/fake.js && node avatar/desktop/test/fake.js out node tools/test/avatar_tv.js

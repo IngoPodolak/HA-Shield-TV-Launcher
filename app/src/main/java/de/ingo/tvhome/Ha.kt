@@ -49,6 +49,18 @@ object Ha {
         }
     }
 
+    /** JSON an Home Assistant schicken; true, wenn es angenommen wurde. */
+    fun post(ctx: Context, path: String, data: JSONObject): Boolean {
+        val token = Config.haToken(ctx)
+        val url = Config.haUrl(ctx)
+        if (url.isEmpty() || token.isEmpty()) return false
+        return try {
+            val req = Request.Builder().url(url + path).header("Authorization", "Bearer $token")
+                .post(data.toString().toRequestBody("application/json".toMediaType())).build()
+            TvHomeApp.http.newCall(req).execute().use { it.isSuccessful }
+        } catch (_: Exception) { false }
+    }
+
     fun state(ctx: Context, entityId: String): JSONObject? =
         get(ctx, "/api/states/$entityId")?.let { try { JSONObject(it) } catch (e: Exception) { null } }
 

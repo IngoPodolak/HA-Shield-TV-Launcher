@@ -27,7 +27,7 @@ class HaService : Service() {
     private var generation = 0
     private var retryDelay = 5_000L
     private var connectedKey = ""
-    private val configListener: () -> Unit = { main.post { reconnectIfChanged() } }
+    private val configListener: () -> Unit = { main.post { reconnectIfChanged(); AvatarOverlay.refresh(this) } }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -65,7 +65,8 @@ class HaService : Service() {
 
     private fun currentKey(): String {
         val c = Config.get(this)
-        return listOf(Config.haUrls(this).joinToString(","), c.optString("haToken"), c.optString("doorbellEntity")).joinToString("|")
+        return listOf(Config.haUrls(this).joinToString(","), c.optString("haToken"), c.optString("doorbellEntity"),
+            if (AvatarOverlay.enabled(this)) AvatarOverlay.display(this) else "").joinToString("|")
     }
 
     private fun reconnectIfChanged() {
@@ -83,7 +84,9 @@ class HaService : Service() {
         val urls = Config.haUrls(this)
         val token = Config.haToken(this)
         val doorbell = Config.get(this).optString("doorbellEntity", "")
-        if (urls.isEmpty() || token.isEmpty() || doorbell.isEmpty()) return
+        val avatar = AvatarOverlay.enabled(this)
+        AvatarOverlay.status = if (avatar) "Home Assistant ist noch nicht verbunden." else "Ausgeschaltet"
+        if (urls.isEmpty() || token.isEmpty() || (doorbell.isEmpty() && !avatar)) return
         val url = urls[urlIndex % urls.size]
         var authed = false
 
@@ -101,11 +104,16 @@ class HaService : Service() {
                         failedInRow = 0
                         Ha.activeUrl = url
                         val trigger = JSONObject().put("platform", "state").put("entity_id", JSONArray().put(doorbell))
-                        webSocket.send(
+                        if (doorbell.isNotEmpty()) webSocket.send(
                             JSONObject().put("id", 1).put("type", "subscribe_trigger").put("trigger", trigger).toString()
                         )
+                        if (avatar) webSocket.send(
+                            JSONObject().put("id", 2).put("type", "avatar/subscribe").put("display", AvatarOverlay.display(this@HaService)).toString()
+                        )
                     }
-                    "event" -> handleTrigger(msg.optJSONObject("event"))
+                    "result" -> if (msg.optInt("id") == 2) AvatarOverlay.status = if (msg.optBoolean("success")) "" else AvatarOverlay.MISSING
+                    "event" -> if (msg.optInt("id") == 2) msg.optJSONObject("event")?.let { AvatarOverlay.message(this@HaService, it) }
+                        else handleTrigger(msg.optJSONObject("event"))
                 }
             }
 
@@ -120,6 +128,7 @@ class HaService : Service() {
     /** Erst die anderen Adressen durchprobieren, danach immer länger warten. */
     private fun scheduleRetry(gen: Int, wasAuthed: Boolean, urlCount: Int) {
         if (gen != generation) return
+        if (AvatarOverlay.enabled(this)) AvatarOverlay.status = "Home Assistant ist gerade nicht erreichbar."
         if (!wasAuthed) { urlIndex++; failedInRow++ }
         val delay = if (!wasAuthed && failedInRow < urlCount) 1_000L else retryDelay
         if (failedInRow >= urlCount) { failedInRow = 0; retryDelay = (retryDelay * 2).coerceAtMost(120_000L) }

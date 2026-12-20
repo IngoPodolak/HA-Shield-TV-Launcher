@@ -32,6 +32,22 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface fun nfaReady(): Boolean = Notify.nfaReady
     @JavascriptInterface fun testMessage() = Notify.show(ctx, "Test-Nachricht", "So sehen Nachrichten vom Handy oder aus Home Assistant aus.", null, 0)
 
+    @JavascriptInterface fun avatarStatus(): String = AvatarOverlay.status
+    /** Gespräch mit dem Avatar; fragt beim ersten Mal nach dem Mikrofon. Rückgabe: Hinweis oder leer. */
+    @JavascriptInterface fun avatarTalk(): String {
+        if (AvatarOverlay.enabled(ctx) && ctx.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            activity.runOnUiThread { activity.requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 7) }
+            return ""
+        }
+        return AvatarOverlay.talk(ctx)
+    }
+    @JavascriptInterface fun avatarTest(): String = when {
+        !Overlay.canShow(ctx) -> "Die Popup-Berechtigung fehlt."
+        AvatarOverlay.status.isNotEmpty() -> AvatarOverlay.status
+        else -> if (Ha.post(ctx, "/api/services/avatar/show", JSONObject().put("display", AvatarOverlay.display(ctx))
+                .put("title", "Fernseher").put("message", "Guten Abend. Ich melde mich ab jetzt auch hier.").put("mood", "f"))) "" else "Home Assistant hat die Testmeldung abgelehnt."
+    }
+
     @JavascriptInterface fun checkUpdate(): String = Updater.check()
     @JavascriptInterface fun installUpdate(url: String): String = Updater.updateNow(ctx)
 

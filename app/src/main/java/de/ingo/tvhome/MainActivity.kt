@@ -51,6 +51,12 @@ class MainActivity : Activity() {
         TvHomeApp.startHaService(this)
     }
 
+    /** Mikrofon erlaubt: das Gespräch mit dem Avatar gleich beginnen. */
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, results)
+        if (code == 7 && results.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) AvatarOverlay.talk(this)
+    }
+
     private fun hideSystemUi() {
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION

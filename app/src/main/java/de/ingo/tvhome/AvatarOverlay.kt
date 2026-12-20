@@ -1,0 +1,296 @@
+package de.ingo.tvhome
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.view.KeyEvent
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import org.json.JSONObject
+
+/**
+ * Der Avatar aus Home Assistant (Integration „Avatar“) über jeder App: Meldungen und Gespräche.
+ * Figur und Ansichten kommen als Seite von Home Assistant (/avatar/screen). Geladen wird sie erst bei
+ * der ersten Meldung und nach einer Weile wieder freigegeben. Die Meldungen empfängt der [HaService].
+ */
+object AvatarOverlay {
+    private const val UNLOAD_MS = 10 * 60_000L
+    private val main = Handler(Looper.getMainLooper())
+    private lateinit var app: Context
+    private var root: FrameLayout? = null
+    private var web: WebView? = null
+    private var base = ""
+    private var attached = false
+    private var ready = false
+    private var open = false
+    private var keys = false
+    private var lp: WindowManager.LayoutParams? = null
+    private val queue = ArrayList<Pair<String, String>>()
+    private var ears: SpeechRecognizer? = null
+    private var focus: AudioFocusRequest? = null
+
+    /** Letzte Einstellungen (Regeln, Figuren) aus Home Assistant, damit die Seite sofort Bescheid weiß. */
+    @Volatile private var config: String? = null
+    /** "" = verbunden, sonst ein Hinweis für die Einstellungen. */
+    @Volatile var status = "Nicht verbunden"
+
+    private val unload = Runnable { if (!attached) drop() }
+    private val giveUp = Runnable { if (!open) detach() }
+
+    fun enabled(ctx: Context) = Config.get(ctx).optBoolean("avatarEnabled", false)
+    fun display(ctx: Context) = Config.get(ctx).optString("avatarDisplay", "tv").ifBlank { "tv" }
+
+    // ------------------------------------------------------------ von außen
+
+    /** Nachricht der Integration: config, show oder hide. */
+    fun message(ctx: Context, m: JSONObject) {
+        app = ctx.applicationContext
+        val text = m.toString()
+        when (m.optString("type")) {
+            "config" -> { config = text; main.post { if (web != null) send("message", text) } }
+            "hide" -> main.post { if (web != null) send("message", text) }
+            "show" -> main.post { if (begin()) send("message", text) }
+        }
+    }
+
+    /** Gespräch beginnen; läuft schon eins, wird es geschlossen. Gibt einen Hinweis zurück, falls es nicht geht. */
+    fun talk(ctx: Context): String {
+        app = ctx.applicationContext
+        if (!enabled(app)) return "Der Avatar ist ausgeschaltet (Einstellungen → Avatar)."
+        if (status.isNotEmpty()) return status
+        if (!Overlay.canShow(app)) return "Die Popup-Berechtigung fehlt (Einstellungen → Klingel-Popup)."
+        if (!SpeechRecognizer.isRecognitionAvailable(app)) return "Auf diesem Gerät gibt es keine Spracherkennung. Meldungen zeigt der Avatar trotzdem."
+        main.post { if (begin()) send("toggle", "") }
+        return ""
+    }
+
+    /** Einstellungen geändert: ausschalten oder übernehmen. */
+    fun refresh(ctx: Context) {
+        app = ctx.applicationContext
+        main.post {
+            if (!enabled(app) || (web != null && Config.haUrl(app) != base && !attached)) { detach(); drop() }
+            else if (web != null) send("config", pageConfig())
+        }
+    }
+
+    // ------------------------------------------------------------ Seite
+
+    private fun pageConfig(): String {
+        val c = Config.get(app)
+        return JSONObject()
+            .put("device", "tv").put("relay", true).put("display", display(app))
+            .put("layout", c.optString("avatarLayout", "auto"))
+            .put("zoom", c.optInt("avatarZoom", 100))
+            .put("volume", c.optInt("avatarVolume", 100))
+            .put("voice", c.optString("avatarVoice", "avatar"))
+            .put("voice_view", c.optString("avatarVoiceView", "avatar"))
+            .put("hear", SpeechRecognizer.isRecognitionAvailable(app))
+            .toString()
+    }
+
+    class Host {
+        @JavascriptInterface fun config(): String = pageConfig()
+        @JavascriptInterface fun token(): String = Config.haToken(app)
+        @JavascriptInterface fun state(text: String) { main.post { onState(JSONObject(text)) } }
+        @JavascriptInterface fun listen() { main.post { hear() } }
+        @JavascriptInterface fun unlisten() { main.post { deaf() } }
+    }
+
+    private fun onState(s: JSONObject) {
+        if (s.optBoolean("ready")) {
+            ready = true
+            config?.let { js("message", it) }
+            queue.forEach { js(it.first, it.second) }
+            queue.clear()
+        }
+        if (s.has("refused")) detach()
+        if (!s.has("open")) return
+        val was = open
+        open = s.optBoolean("open")
+        keys = s.optBoolean("keys")
+        if (open) { main.removeCallbacks(giveUp); window() } else if (was) main.postDelayed({ if (!open) detach() }, 400)
+        speaking(open && s.optString("state") == "talk")
+    }
+
+    private fun send(cmd: String, arg: String) { if (ready) js(cmd, arg) else queue.add(cmd to arg) }
+    private fun js(cmd: String, arg: String) {
+        web?.evaluateJavascript("window.avatarCommand&&avatarCommand(${JSONObject.quote(cmd)},${JSONObject.quote(arg)})", null)
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun begin(): Boolean {
+        if (!enabled(app) || !Overlay.canShow(app)) return false
+        main.removeCallbacks(unload)
+        val url = Config.haUrl(app)
+        if (url.isEmpty()) return false
+        if (web != null && base != url && !attached) drop()
+        if (web == null) {
+            base = url
+            val wv = try { WebView(app) } catch (e: Exception) { return false }
+            wv.setBackgroundColor(Color.TRANSPARENT)
+            with(wv.settings) {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                mediaPlaybackRequiresUserGesture = false
+                cacheMode = WebSettings.LOAD_DEFAULT
+                textZoom = 100
+                allowFileAccess = false
+            }
+            wv.isFocusable = false
+            wv.isFocusableInTouchMode = false
+            wv.addJavascriptInterface(Host(), "AvatarHost")
+            wv.webViewClient = object : WebViewClient() {
+                // Das Zugriffstoken gibt es nur für die eigene Home-Assistant-Adresse
+                override fun shouldOverrideUrlLoading(view: WebView, r: WebResourceRequest) = !r.url.toString().startsWith("$base/")
+                override fun onReceivedError(view: WebView, r: WebResourceRequest, e: WebResourceError) { if (r.isForMainFrame) fail() }
+                override fun onReceivedHttpError(view: WebView, r: WebResourceRequest, e: WebResourceResponse) {
+                    if (r.isForMainFrame) { if (e.statusCode == 404) status = MISSING; fail() }
+                }
+                override fun onRenderProcessGone(view: WebView, d: RenderProcessGoneDetail): Boolean { fail(); return true }
+            }
+            val c = Catcher(app)
+            c.addView(wv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            root = c; web = wv; ready = false
+            wv.loadUrl("$base/avatar/screen")
+        }
+        if (!attached) {
+            open = false; keys = false
+            val p = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, flags(), PixelFormat.TRANSLUCENT
+            )
+            try { wm().addView(root, p) } catch (e: Exception) { drop(); return false }
+            lp = p; attached = true
+            web?.onResume()
+        }
+        main.removeCallbacks(giveUp)
+        main.postDelayed(giveUp, 40_000)
+        return true
+    }
+
+    const val MISSING = "In Home Assistant fehlt die Integration „Avatar“ ab Version 0.4.0."
+    private fun wm() = app.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+
+    /** Ohne Tasten und Gespräch bleibt die Fernbedienung beim Film. */
+    private fun flags() = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or
+        (if (open && keys) 0 else WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+
+    private fun window() {
+        val p = lp ?: return
+        val f = flags()
+        if (!attached || p.flags == f) return
+        p.flags = f
+        try { wm().updateViewLayout(root, p) } catch (_: Exception) {}
+        if (keys) root?.requestFocus()
+    }
+
+    private fun detach() {
+        main.removeCallbacks(giveUp)
+        deaf(); speaking(false)
+        open = false; keys = false
+        if (!attached) return
+        attached = false
+        try { wm().removeView(root) } catch (_: Exception) {}
+        web?.onPause()
+        main.removeCallbacks(unload)
+        main.postDelayed(unload, UNLOAD_MS)
+    }
+
+    private fun fail() { detach(); drop() }
+
+    private fun drop() {
+        queue.clear(); ready = false
+        root?.removeAllViews()
+        web?.destroy()
+        root = null; web = null
+    }
+
+    private class Catcher(ctx: Context) : FrameLayout(ctx) {
+        init { isFocusable = true; isFocusableInTouchMode = true }
+        override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+            val k = when (event.keyCode) {
+                KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> "back"
+                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_BUTTON_A -> "ok"
+                KeyEvent.KEYCODE_DPAD_LEFT -> "left"
+                KeyEvent.KEYCODE_DPAD_RIGHT -> "right"
+                KeyEvent.KEYCODE_DPAD_UP -> "up"
+                KeyEvent.KEYCODE_DPAD_DOWN -> "down"
+                else -> return false // Lautstärke usw. ans System
+            }
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) send("key", k)
+            return true
+        }
+    }
+
+    // ------------------------------------------------------------ Ton und Sprache
+
+    /** Während der Avatar spricht, wird ein laufender Film leiser statt angehalten. */
+    private fun speaking(on: Boolean) {
+        val am = app.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        if (on && focus == null) {
+            val r = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                .build()
+            try { am.requestAudioFocus(r); focus = r } catch (_: Exception) {}
+        } else if (!on) focus?.let { am.abandonAudioFocusRequest(it); focus = null }
+    }
+
+    private fun heard(text: String, error: String = "") = send("heard", JSONObject().put("text", text).put("error", error).toString())
+
+    /** Spracherkennung von Android; nutzt am Fernseher das Mikrofon der Fernbedienung. */
+    private fun hear() {
+        deaf()
+        if (app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+            return heard("", "Das Mikrofon ist noch nicht erlaubt. Öffnen Sie auf der Startseite die Kachel Avatar.")
+        val r = try { SpeechRecognizer.createSpeechRecognizer(app) } catch (e: Exception) { return heard("", "Die Spracherkennung startet nicht.") }
+        ears = r
+        r.setRecognitionListener(object : RecognitionListener {
+            override fun onResults(b: Bundle?) { if (ears == r) { deaf(); heard(b?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull() ?: "") } }
+            override fun onError(code: Int) {
+                if (ears != r) return
+                deaf()
+                heard("", when (code) {
+                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> ""
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Die Spracherkennung darf das Mikrofon nicht benutzen."
+                    SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Die Spracherkennung ist gerade nicht erreichbar."
+                    else -> "Die Spracherkennung meldet Fehler $code."
+                })
+            }
+            override fun onReadyForSpeech(p: Bundle?) {}
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(v: Float) {}
+            override fun onBufferReceived(b: ByteArray?) {}
+            override fun onEndOfSpeech() {}
+            override fun onPartialResults(b: Bundle?) {}
+            override fun onEvent(t: Int, b: Bundle?) {}
+        })
+        r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, java.util.Locale.getDefault().toLanguageTag())
+            .putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, app.packageName))
+    }
+
+    private fun deaf() { val r = ears ?: return; ears = null; try { r.cancel(); r.destroy() } catch (_: Exception) {} }
+}

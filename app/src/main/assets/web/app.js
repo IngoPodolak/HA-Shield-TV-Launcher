@@ -12,6 +12,7 @@
     popupEnabled: true, popupPos: 'tr', popupSize: 'm', popupSeconds: 30, popupCam: 'live', camAspect: '4:3', ringPlayback: 'resume',
     dashPath: 'lovelace', dashTitle: 'Übersicht', dashMode: 'view', dashZoom: 75,
     msgEnabled: true, msgSeconds: 15, msgPos: 'tr', msgSize: 'm', dashSidebar: 'hide', dashTile: 'on', beatTile: 'on', camTile: 'on', camTop: 'on', camLayout: 'list', camEvCols: '5', beatZoom: 100,
+    avatarEnabled: false, avatarDisplay: 'tv', avatarLayout: 'auto', avatarTile: 'on', avatarVoiceView: 'avatar', avatarVoice: 'avatar', avatarZoom: 100, avatarVolume: 100,
     cinemaEnabled: true, cinemaLights: [], cinemaOffDelay: 3, cinemaOnDelay: 3,
     lite: 'auto', picSoundTile: 'on', picSoundTop: 'on', fireHomeTop: 'on', inputVis: {}, appHintSeen: false,
     favorites: [],
@@ -131,6 +132,18 @@
     { key: 'msgSize', label: 'Größe', opts: [['s', 'Klein'], ['m', 'Mittel'], ['l', 'Groß']] },
     { act: 'none', label: 'Empfang aus Home Assistant', value: () => (Android.nfaReady() ? 'Bereit' : 'Belegt – andere Benachrichtigungs-App entfernen') },
     { act: 'testmsg', label: 'Test-Nachricht senden', icon: 'bell', value: () => '' },
+    { section: 'Avatar' },
+    { key: 'avatarEnabled', label: 'Avatar', opts: [[true, 'An'], [false, 'Aus']] },
+    { key: 'avatarLayout', label: 'Ansicht', opts: [['auto', 'Home Assistant entscheidet'], ['corner', 'In der Ecke'], ['notice', 'Meldung von unten'], ['capsule', 'Kapsel unten'], ['island', 'Kapsel oben'], ['bubble', 'Große Blase'], ['ring', 'Lichtring'], ['controls', 'Antwort mit Reglern'], ['sidebar', 'Seitenleiste'], ['popup', 'Popup mit Chat'], ['full', 'Vollbild']], when: avatarOn },
+    { key: 'avatarZoom', label: 'Größe', opts: [70, 80, 90, 100, 115, 130, 150].map((z) => [z, z + ' %']), when: avatarOn },
+    { key: 'avatarVolume', label: 'Lautstärke', opts: [[0, 'Stumm'], [25, '25 %'], [50, '50 %'], [75, '75 %'], [100, '100 %']], when: avatarOn },
+    { key: 'avatarVoiceView', label: 'Beim Sprechen zeigen', opts: [['avatar', 'Nur den Avatar'], ['text', 'Mit Text und Reglern']], when: avatarOn },
+    { key: 'avatarVoice', label: 'Stimme im Gespräch', opts: [['avatar', 'Avatar'], ['assistant', 'Assistent'], ['none', 'Stumm']], when: avatarOn },
+    { key: 'avatarTile', label: 'Kachel im Dock (Gespräch)', opts: [['on', 'Anzeigen'], ['off', 'Ausblenden']], when: avatarOn },
+    { key: 'avatarDisplay', label: 'Name des Bildschirms', opts: [['tv', 'tv'], ['shield', 'shield'], ['fernseher', 'fernseher'], ['wohnzimmer_tv', 'wohnzimmer_tv'], ['schlafzimmer_tv', 'schlafzimmer_tv']], when: avatarOn },
+    { act: 'none', label: 'Verbindung', value: () => (Android.avatarStatus() || 'Bereit'), when: avatarOn },
+    { act: 'avatartest', label: 'Testmeldung zeigen', icon: 'avatar', value: () => '', when: avatarOn },
+    { act: 'avatartalk', label: 'Gespräch beginnen', icon: 'avatar', value: () => '', when: avatarOn },
     { section: 'Klingel-Popup' },
     { key: 'popupEnabled', label: 'Popup beim Klingeln', opts: [[true, 'An'], [false, 'Aus']] },
     { key: 'ringPlayback', label: 'Wiedergabe beim Klingeln', opts: [['resume', 'Pause, beim Wegdrücken weiter'], ['pause', 'Nur pausieren'], ['off', 'Weiterlaufen lassen']] },
@@ -228,6 +241,9 @@
   const PREFERRED = ['stremio', 'netflix', 'disney', 'youtube', 'apple tv', 'prime video', 'plex', 'mediathek', 'zdf', 'spotify', 'kodi', 'waipu', 'joyn', 'magenta', 'dazn', 'sky', 'wow'];
   const DASH_APP = { pkg: '__dashboard__', label: 'Home Assistant', banner: false, virtual: true };
   const BEAT_APP = { pkg: '__beatify__', label: 'Beatify', banner: false, virtual: true };
+  const AVATAR_APP = { pkg: '__avatar__', label: 'Avatar', banner: false, virtual: true };
+  const avatarTileOn = () => cfg.avatarEnabled && cfg.avatarTile !== 'off';
+  function avatarTalk() { const m = Android.avatarTalk(); if (m) toast(m); }
   const CAM_APP = { pkg: '__cameras__', label: 'Kameras', banner: false, virtual: true };
   const PICSOUND_APP = { pkg: '__picsound__', label: 'Bild & Ton', banner: false, virtual: true, picsound: true };
   let tvInputs = [];
@@ -244,6 +260,7 @@
     tvInputs.forEach((inp) => { if (inputVis(inp.pkg) !== 'hide') apps.push(Object.assign({ virtual: true, input: true }, inp)); });
     if (cfg.picSoundTile !== 'off' && isFireTv()) apps.push(PICSOUND_APP);
     if (cfg.camTile !== 'off') apps.unshift(CAM_APP);
+    if (avatarTileOn()) apps.unshift(AVATAR_APP);
     if (cfg.beatTile !== 'off') apps.unshift(BEAT_APP);
     if (cfg.dashTile !== 'off') apps.unshift(DASH_APP);
   }
@@ -257,6 +274,9 @@
     const hasB = cfg.favorites.includes(BEAT_APP.pkg);
     if (cfg.beatTile !== 'off' && !hasB) saveCfg({ favorites: cfg.favorites.concat([BEAT_APP.pkg]) });
     if (cfg.beatTile === 'off' && hasB) saveCfg({ favorites: cfg.favorites.filter((p) => p !== BEAT_APP.pkg) });
+    const hasA = cfg.favorites.includes(AVATAR_APP.pkg);
+    if (avatarTileOn() && !hasA) saveCfg({ favorites: cfg.favorites.concat([AVATAR_APP.pkg]) });
+    if (!avatarTileOn() && hasA) saveCfg({ favorites: cfg.favorites.filter((p) => p !== AVATAR_APP.pkg) });
     const hasC = cfg.favorites.includes(CAM_APP.pkg);
     if (cfg.camTile !== 'off' && !hasC) saveCfg({ favorites: cfg.favorites.concat([CAM_APP.pkg]) });
     if (cfg.camTile === 'off' && hasC) saveCfg({ favorites: cfg.favorites.filter((p) => p !== CAM_APP.pkg) });
@@ -291,13 +311,13 @@
     saveCfg({ iconOverrides: o }); renderApps(a.pkg);
   }
   function appIcon(a, forceStyle) {
-    if (a.input || a.picsound || a.pkg === DASH_APP.pkg || a.pkg === BEAT_APP.pkg || a.pkg === CAM_APP.pkg) {
-      const beat = a.pkg === BEAT_APP.pkg; const cam = a.pkg === CAM_APP.pkg;
-      const name = a.picsound ? 'picsound' : a.input ? (a.kind === 'tv' ? 'antenna' : 'hdmi') : beat ? 'beat' : cam ? 'camera' : 'dash';
+    if (a.input || a.picsound || a.pkg === AVATAR_APP.pkg || a.pkg === DASH_APP.pkg || a.pkg === BEAT_APP.pkg || a.pkg === CAM_APP.pkg) {
+      const beat = a.pkg === BEAT_APP.pkg; const cam = a.pkg === CAM_APP.pkg; const ava = a.pkg === AVATAR_APP.pkg;
+      const name = ava ? 'avatar' : a.picsound ? 'picsound' : a.input ? (a.kind === 'tv' ? 'antenna' : 'hdmi') : beat ? 'beat' : cam ? 'camera' : 'dash';
       const style = forceStyle || iconStyleOf(a);
       const svg = ICON[name].replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" ').replace(/currentColor/g, '#ffffff').replace('stroke-width="1.7"', 'stroke-width="1.5"');
       const img = h('img', { src: 'data:image/svg+xml;utf8,' + encodeURIComponent(svg) });
-      if (style === 'color' || style === 'banner') img.style.cssText = 'background:' + (beat ? 'linear-gradient(135deg,#ff3d77,#7b2ff7)' : cam ? '#006fff' : '#1f6fb5') + ';border-radius:22%;padding:12%';
+      if (style === 'color' || style === 'banner') img.style.cssText = 'background:' + (beat ? 'linear-gradient(135deg,#ff3d77,#7b2ff7)' : ava ? 'linear-gradient(160deg,#33505f,#0f1a21)' : cam ? '#006fff' : '#1f6fb5') + ';border-radius:22%;padding:12%';
       return img;
     }
     if ((forceStyle || iconStyleOf(a)) === 'custom') {
@@ -314,6 +334,7 @@
   function launch(a) {
     if (a.pkg === DASH_APP.pkg) { Android.openDashboard(); return; }
     if (a.pkg === BEAT_APP.pkg) { Android.openBeatify(); return; }
+    if (a.pkg === AVATAR_APP.pkg) { avatarTalk(); return; }
     if (a.pkg === CAM_APP.pkg) { Android.openCameras(); return; }
     if (a.picsound) { picSoundMenu(); return; }
     if (a.input) { if (!Android.launchInput(a.id)) toast(a.label + ' lässt sich nicht öffnen'); return; }
@@ -623,7 +644,7 @@
     const track = h('div', { class: 'scrolltrack' });
     const rows = [];
     SETTINGS.forEach((s) => {
-      if (s.when && !s.when()) return;
+      if (s.when && s.when !== avatarOn && !s.when()) return;
       if (s.section) { track.appendChild(h('div', { class: 'section', text: s.section })); return; }
       const val = h('span', { class: 'txt' });
       const thumb = s.act === 'bgpicker' ? h('span', { class: 'thumbv' }) : null;
@@ -632,6 +653,7 @@
         h('div', { class: 'val' }, s.opts ? [icon('left', 'arr'), val, icon('right', 'arr')] : [thumb, val])
       ]);
       const upd = () => {
+        if (s.when === avatarOn) row.style.display = avatarOn() ? '' : 'none';
         val.textContent = s.opts ? optLabel(s) : (s.value ? s.value() : '');
         if (thumb) { const b = currentBg(); thumb.style.backgroundImage = b ? 'url("' + (b.thumb || b.url) + '")' : GRADIENTS[0]; }
       };
@@ -661,7 +683,8 @@
   }
   function onCfgChanged(key) {
     if (key === 'haHost' || key === 'haPort') applyHaAddress();
-    if (key === 'dashTile' || key === 'beatTile' || key === 'camTile') { syncDashTile(); renderApps(); }
+    if (key === 'avatarEnabled' && cfg.avatarEnabled && !Android.canOverlay()) toast('Popup-Berechtigung fehlt – wird bei der Installation per Befehl gesetzt');
+    if (key === 'dashTile' || key === 'beatTile' || key === 'avatarTile' || key === 'avatarEnabled' || key === 'camTile') { syncDashTile(); renderApps(); }
     if (key === 'picSoundTile' || key === 'lite') { loadApps(); renderApps(); }
     if (key === 'iconStyle') for (const k in iconCache) delete iconCache[k];
     applyCfg();
@@ -679,6 +702,8 @@
     else if (a === 'dashpick') openDashPicker();
     else if (a === 'dashopen') Android.openDashboard();
     else if (a === 'beatopen') Android.openBeatify();
+    else if (a === 'avatartalk') avatarTalk();
+    else if (a === 'avatartest') toast(Android.avatarTest() || 'Der Avatar erscheint gleich …');
     else if (a === 'camopen') Android.openCameras();
     else if (a === 'bgpicker') openBgPicker();
     else if (a === 'testpopup') {
@@ -690,6 +715,7 @@
     else if (a === 'android') Android.openAndroidSettings();
   }
 
+  function avatarOn() { return !!cfg.avatarEnabled; }
   function isFireTvS() { try { return !!(Android.isFireTv && Android.isFireTv()); } catch (e) { return false; } }
   function inputsSummary() {
     try { if (!tvInputs || !tvInputs.length) loadTvInputs(); } catch (e) {}
@@ -1284,11 +1310,11 @@
   // ------------------------------------------------------------------ Aufrufe von Android
   window.tvConfigChanged = () => {
     const oldFav = JSON.stringify([cfg.favorites, cfg.customLogos, cfg.iconOverrides]), oldBg = JSON.stringify([cfg.bgChanged, cfg.bgMode, cfg.bgId, cfg.bgInterval]);
-    const oldLayout = JSON.stringify([cfg.layout, cfg.iconStyle, cfg.labels, cfg.textSize, cfg.dashTile, cfg.beatTile, cfg.camTile]);
+    const oldLayout = JSON.stringify([cfg.layout, cfg.iconStyle, cfg.labels, cfg.textSize, cfg.dashTile, cfg.beatTile, cfg.camTile, cfg.avatarEnabled, cfg.avatarTile]);
     loadCfg(); applyCfg(); connectHa();
     if (JSON.stringify([cfg.favorites, cfg.customLogos, cfg.iconOverrides]) !== oldFav) { for (const k in iconCache) delete iconCache[k]; renderApps(); }
     if (JSON.stringify([cfg.bgChanged, cfg.bgMode, cfg.bgId, cfg.bgInterval]) !== oldBg) { bgIndex = 0; loadBackgroundLists(); startBg(true); }
-    if (JSON.stringify([cfg.layout, cfg.iconStyle, cfg.labels, cfg.textSize, cfg.dashTile, cfg.beatTile, cfg.camTile]) !== oldLayout) {
+    if (JSON.stringify([cfg.layout, cfg.iconStyle, cfg.labels, cfg.textSize, cfg.dashTile, cfg.beatTile, cfg.camTile, cfg.avatarEnabled, cfg.avatarTile]) !== oldLayout) {
       for (const k in iconCache) delete iconCache[k]; dockOffset = 0; listOffset = 0; syncDashTile(); renderApps(); setFocus(defaultFocus());
     }
     renderSmart(true); renderStatus(); refreshModals();
