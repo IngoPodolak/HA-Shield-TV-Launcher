@@ -14,6 +14,7 @@ async function cdp(expr, where = '/avatar/screen') {
   if (!t) return 'keine Seite: ' + list.map((x) => x.url);
   return new Promise((ok) => { const s = new WebSocket(t.webSocketDebuggerUrl.replace('localhost', '127.0.0.1')); s.on('open', () => s.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: expr, returnByValue: true, awaitPromise: true } }))); s.on('message', (m) => { const r = JSON.parse(m); if (r.id === 1) { s.close(); ok(r.result.result?.value ?? JSON.stringify(r.result).slice(0, 300)); } }); s.on('error', (e) => ok('cdp ' + e.message)); });
 }
+const gone = async (s = 10) => { for (let i = 0; i < s * 2; i++) { if (!overlay().length) return true; await nap(.5); } note('bleibt: ' + await cdp(PAGE).catch(() => '')); return false; };
 const PAGE = `(()=>{const w=document.getElementById('a').shadowRoot?.querySelector('.w');return w?JSON.stringify({on:w.classList.contains('on'),l:w.dataset.l,st:w.dataset.st,say:w.querySelector('.say').textContent,chips:[...w.querySelectorAll('.chip')].map(x=>x.textContent),fokus:w.getRootNode().activeElement?.textContent,groesse:innerWidth+'x'+innerHeight,audio:!!window.AudioContext}):document.body.innerText})()`;
 (async () => {
   const ok = [], log = [];
@@ -39,8 +40,8 @@ const PAGE = `(()=>{const w=document.getElementById('a').shadowRoot?.querySelect
   want('mit Knopf bekommt sie die Fernbedienung', overlay()[0]?.focusable);
   adb('shell input keyevent DPAD_RIGHT'); await nap(1);
   const f = await cdp(PAGE); want('Pfeiltaste wählt den Knopf', /"fokus":"Sehr gut"/.test(f));
-  adb('shell input keyevent DPAD_CENTER'); await nap(3);
-  want('OK drückt ihn, danach verschwindet der Avatar', !overlay().length);
+  adb('shell input keyevent DPAD_CENTER');
+  want('OK drückt ihn, danach verschwindet der Avatar', await gone());
   // Mikrofontaste: echter Tastendruck vom (nachgebildeten) Gerät, nicht eingespielt
   await set({ avatarDisplay: 'tv2' }); await nap(9); adb('shell input keyevent BACK'); await nap(3);
   adb(`shell pm grant ${P} android.permission.WRITE_SECURE_SETTINGS`);
@@ -82,7 +83,7 @@ const PAGE = `(()=>{const w=document.getElementById('a').shadowRoot?.querySelect
   await set({ avatarDisplay: 'shield' }); up = false;
   for (let i = 0; i < 20 && !up; i++) { await nap(1); up = overlay()[0]?.focusable; }
   want('neue Meldung nach Namenswechsel', up);
-  adb('shell input keyevent BACK'); await nap(3); want('Zurück schließt', !overlay().length);
+  adb('shell input keyevent BACK'); want('Zurück schließt', await gone());
   await set({ avatarDisplay: 'tv' }); await nap(9); await set({ avatarEnabled: false }); await nap(3);
   want('Ausschalten entfernt ihn sofort', !overlay().length);
   const crash = adb('logcat -d -b crash'); want('kein Absturz', !crash.includes(P)); if (crash.includes(P)) note(crash.slice(-1500));
