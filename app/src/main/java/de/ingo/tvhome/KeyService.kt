@@ -54,15 +54,37 @@ class KeyService : AccessibilityService() {
 
         private fun name(ctx: Context) = ComponentName(ctx, KeyService::class.java).flattenToString()
 
+        private const val ROLE = "android.app.role.ASSISTANT"
+
+        /**
+         * Launcher als Sprachassistent eintragen (oder den vorigen zurückholen). Manche Fernbedienungen (Shield)
+         * schicken die Mikrofontaste nicht als Taste, sondern rufen direkt den Assistenten.
+         */
+        fun assistant(ctx: Context, on: Boolean): Boolean {
+            val me = ctx.packageName
+            val p = ctx.getSharedPreferences("mic", Context.MODE_PRIVATE)
+            if (on) {
+                val now = (Settings.Secure.getString(ctx.contentResolver, "assistant") ?: "").substringBefore('/')
+                if (now.isNotEmpty() && now != me) p.edit().putString("assistant", now).apply()
+                return Remote.run(ctx, "cmd role add-role-holder --user 0 $ROLE $me 0; settings put secure assistant $me/.AssistActivity")
+            }
+            val old = p.getString("assistant", "") ?: ""
+            return Remote.run(ctx, "cmd role remove-role-holder --user 0 $ROLE $me 0" +
+                (if (old.isNotEmpty()) "; cmd role add-role-holder --user 0 $ROLE $old 0" else "; settings delete secure assistant"))
+        }
+
+        fun isAssistant(ctx: Context) = (Settings.Secure.getString(ctx.contentResolver, "assistant") ?: "").startsWith(ctx.packageName + "/")
+
         /** Dienst ein- oder ausschalten. Das Recht dazu holt sich die App einmal über das Netzwerk-Debugging. */
         fun set(ctx: Context, on: Boolean): String {
-            if (on == running && on) return ""
+            if (on == running && on && isAssistant(ctx)) return ""
             val may = { ctx.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED }
             if (!may()) {
                 if (!on && !running) return ""
                 Remote.run(ctx, "pm grant ${ctx.packageName} ${Manifest.permission.WRITE_SECURE_SETTINGS}")
                 if (!may()) return "Dafür braucht der Launcher einmal das Netzwerk-Debugging: am Shield in den Entwickleroptionen einschalten und die Frage „Debugging zulassen?“ bestätigen."
             }
+            val asOk = assistant(ctx, on) || !on
             return try {
                 val r = ctx.contentResolver; val key = Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
                 val list = (Settings.Secure.getString(r, key) ?: "").split(':').filter { it.isNotBlank() && ComponentName.unflattenFromString(it)?.let { c -> c.packageName == ctx.packageName && c.className == KeyService::class.java.name } != true }
@@ -70,7 +92,7 @@ class KeyService : AccessibilityService() {
                 Settings.Secure.putString(r, key, next.joinToString(":"))
                 if (on) Settings.Secure.putInt(r, Settings.Secure.ACCESSIBILITY_ENABLED, 1)
                 else if (next.isEmpty()) Settings.Secure.putInt(r, Settings.Secure.ACCESSIBILITY_ENABLED, 0)
-                ""
+                if (asOk) "" else "Die Bedienungshilfe ist an, aber als Sprachassistent konnte sich der Launcher nicht eintragen. Ist das Netzwerk-Debugging an?"
             } catch (e: Exception) { "Die Taste ließ sich nicht einrichten: ${e.message}" }
         }
     }

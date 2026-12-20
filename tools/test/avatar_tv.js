@@ -48,6 +48,15 @@ const PAGE = `(()=>{const w=document.getElementById('a').shadowRoot?.querySelect
   note('Dienst: ' + await cdp('Android.avatarKey(true)', 'index.html') + ' ' + adb('shell settings get secure enabled_accessibility_services')); await nap(3);
   want('Mikrofontasten-Dienst läuft', (await cdp('Android.avatarKeyState()', 'index.html')) ?.startsWith('Bereit'));
   await cdp('window.n=0;window.peak=0;{const o=avatarPcm;window.avatarPcm=b=>{n++;o(b)}};1');
+  // Weg wie an der Shield: Taste erreicht die App nicht, Android ruft den Assistenten
+  // Im Emulator gibt es kein Netzwerk-Debugging: dieselben Befehle, die die App schickt, direkt ausführen
+  note('Rolle: ' + adb(`shell cmd role add-role-holder --user 0 android.app.role.ASSISTANT ${P} 0`) + adb(`shell settings put secure assistant ${P}/.AssistActivity`));
+  note('Assistent: ' + adb('shell settings get secure assistant') + ' / ' + adb('shell dumpsys role').split('\n').filter((l) => /ASSISTANT|holders/i.test(l)).slice(0, 6).join(' '));
+  adb(`shell settings put secure enabled_accessibility_services ''`); await nap(2);
+  adb('shell input keyevent KEYCODE_ASSIST'); await nap(6);
+  const viaAssist = await cdp(PAGE); want('Assistent-Weg startet das Gespräch', /"on":true.*"st":"listen"/.test(viaAssist)); if (!/"on":true/.test(viaAssist)) note('Assistent-Weg: ' + viaAssist + ' ' + adb('shell dumpsys activity activities').split('\n').filter((l) => /mResumedActivity|topResumed/.test(l)).join(' '));
+  adb('shell input keyevent KEYCODE_ASSIST'); await nap(4);
+  await cdp('Android.avatarKey(true)', 'index.html'); await nap(2);
   press(); await nap(6);
   const talk = await cdp(PAGE); note(talk + ' ' + await cdp('Android.avatarKeyState()', 'index.html')); want('Mikrofontaste startet das Gespräch', /"on":true.*"st":"listen"/.test(talk));
   want('Mikrofon liefert Ton-Stücke', (await cdp('n')) > 20);
@@ -58,6 +67,9 @@ const PAGE = `(()=>{const w=document.getElementById('a').shadowRoot?.querySelect
   want('Seite bleibt für den nächsten Druck geladen', /keine Seite/.test(await cdp('1')) === false);
   note('Mikrofontest: ' + await cdp("new Promise(r=>{window.tvToast=r;Android.avatarMicTest()})", 'index.html'));
   await cdp('Android.avatarKey(false)', 'index.html'); await nap(2);
+  adb(`shell cmd role remove-role-holder --user 0 android.app.role.ASSISTANT ${P} 0`); adb('shell cmd role add-role-holder --user 0 android.app.role.ASSISTANT com.google.android.katniss 0');
+  note('nach Aus: ' + adb('shell settings get secure assistant'));
+  want('Assistent wieder abgegeben', !/tvhome/.test(adb('shell settings get secure assistant')));
   want('Dienst lässt sich wieder ausschalten', (await cdp('Android.avatarKeyState()', 'index.html')) === 'Nicht eingerichtet');
   await set({ avatarKey: false });
   // zweite Meldung ohne Knopf: Film behält die Fernbedienung

@@ -47,7 +47,7 @@ class Bridge(private val activity: MainActivity) {
             activity.runOnUiThread { activity.requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 8) }
         return KeyService.set(ctx, on)
     }
-    @JavascriptInterface fun avatarKeyState(): String = if (KeyService.running) "Bereit" + (if (KeyService.lastKey.isEmpty()) "" else " · zuletzt: ${KeyService.lastKey}") else "Nicht eingerichtet"
+    @JavascriptInterface fun avatarKeyState(): String = if (KeyService.running || KeyService.isAssistant(ctx)) (if (KeyService.isAssistant(ctx)) "Bereit (als Assistent)" else "Bereit") + (if (KeyService.lastKey.isEmpty()) "" else " · zuletzt: ${KeyService.lastKey}") else "Nicht eingerichtet"
     @JavascriptInterface fun avatarLearn(): Boolean { KeyService.learning = KeyService.running; return KeyService.running }
     @JavascriptInterface fun avatarMicTest() { Thread { val r = AvatarOverlay.micTest(ctx); activity.runOnUiThread { activity.toast(r) } }.start() }
     @JavascriptInterface fun avatarTest(): String = when {
