@@ -65,11 +65,11 @@ const PAGE = `(()=>{const w=document.getElementById('a').shadowRoot?.querySelect
   want('nochmal drücken beendet', !overlay().length);
   want('Aufnahme ist aus', !/MicService/.test(adb('shell dumpsys activity services ' + P)));
   // mehrere Runden hin und her: Aufnahme pausiert und läuft wieder an, ohne den Dienst neu zu starten
-  press(); await nap(4);
-  for (let r = 0; r < 6; r++) { await cdp('avatarMic.stop(window.f1||(window.f1=()=>{}));avatarMic.start(window.f1);1'); await nap(1); }
-  const n1 = await cdp('n'); await nap(3); const n2 = await cdp('n');
+  press(); await nap(3);
+  for (let r = 0; r < 6; r++) await cdp('(async()=>{const f=window.f1||(window.f1=()=>{});avatarMic.stop(f);await new Promise(r=>setTimeout(r,150));await avatarMic.start(f);return 1})()');
+  const n1 = await cdp('n'); await nap(2); const n2 = await cdp('n');
   want('nach sechs Runden kommt weiter Ton', n2 > n1 + 20);
-  press(); await nap(4);
+  if (/"on":true/.test(await cdp(PAGE))) press(); await nap(4);
   want('Seite bleibt für den nächsten Druck geladen', /keine Seite/.test(await cdp('1')) === false);
   note('Mikrofontest: ' + await cdp("new Promise(r=>{window.tvToast=r;Android.avatarMicTest()})", 'index.html'));
   await cdp('Android.avatarKey(false)', 'index.html'); await nap(2);
