@@ -59,6 +59,10 @@ object AvatarOverlay {
     private val unload = Runnable { if (!attached && !keep()) drop() }
     private val giveUp = Runnable { if (!open) detach() }
 
+    @Volatile private var lastSeen = 0L
+    /** true, solange der Avatar zu sehen ist und 6 s danach. */
+    fun shownAt(now: Long) = attached || now - lastSeen < 6000
+
     fun enabled(ctx: Context) = Config.get(ctx).optBoolean("avatarEnabled", false)
     fun display(ctx: Context) = Config.get(ctx).optString("avatarDisplay", "tv").ifBlank { "tv" }
 
@@ -256,6 +260,7 @@ object AvatarOverlay {
         open = false; keys = false
         if (!attached) return
         attached = false
+        lastSeen = System.currentTimeMillis()
         try { wm().removeView(root) } catch (_: Exception) {}
         web?.onPause()
         main.removeCallbacks(unload)

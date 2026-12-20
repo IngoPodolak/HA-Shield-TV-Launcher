@@ -51,6 +51,8 @@ object Cinema {
         }
         val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val now = System.currentTimeMillis()
+        // Spricht der Avatar, ist das keine Wiedergabe: nichts schalten, bis er ein paar Sekunden weg ist
+        if (AvatarOverlay.shownAt(now)) { playingSince = 0; silentSince = 0; return }
         if (am.isMusicActive) {
             silentSince = 0
             if (playingSince == 0L) playingSince = now
