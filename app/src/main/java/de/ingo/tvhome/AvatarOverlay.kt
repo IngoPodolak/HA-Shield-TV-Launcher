@@ -59,6 +59,10 @@ object AvatarOverlay {
     private val unload = Runnable { if (!attached && !keep()) drop() }
     private val giveUp = Runnable { if (!open) detach() }
 
+    @Volatile private var lastSeen = 0L
+    /** true, solange der Avatar zu sehen ist und 6 s danach. */
+    fun shownAt(now: Long) = attached || now - lastSeen < 6000
+
     fun enabled(ctx: Context) = Config.get(ctx).optBoolean("avatarEnabled", false)
     fun display(ctx: Context) = Config.get(ctx).optString("avatarDisplay", "tv").ifBlank { "tv" }
 
@@ -112,7 +116,7 @@ object AvatarOverlay {
         MicService.start(app) {}
         Thread.sleep(6000)
         val p = MicService.peak; val u = MicService.used; val e = MicService.lastError
-        MicService.stop(app)
+        MicService.end(app)
         return when {
             p == 0 -> "Kein Ton" + (if (u.isNotEmpty()) " über „$u“" else "") + (if (e.isNotEmpty()) " – $e" else ". Android liefert nur Stille.")
             p < 600 -> "Sehr leise (Pegel ${p * 100 / 32768} %) über „$u“. Bitte näher an die Fernbedienung sprechen."
@@ -252,10 +256,11 @@ object AvatarOverlay {
 
     private fun detach() {
         main.removeCallbacks(giveUp)
-        deaf(); speaking(false); MicService.stop(app)
+        deaf(); speaking(false); MicService.end(app)
         open = false; keys = false
         if (!attached) return
         attached = false
+        lastSeen = System.currentTimeMillis()
         try { wm().removeView(root) } catch (_: Exception) {}
         web?.onPause()
         main.removeCallbacks(unload)
