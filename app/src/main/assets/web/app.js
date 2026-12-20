@@ -13,6 +13,7 @@
     dashPath: 'lovelace', dashTitle: 'Übersicht', dashMode: 'view', dashZoom: 75,
     msgEnabled: true, msgSeconds: 15, msgPos: 'tr', msgSize: 'm', dashSidebar: 'hide', dashTile: 'on', beatTile: 'on', camTile: 'on', camTop: 'on', camLayout: 'list', camEvCols: '5', beatZoom: 100,
     cinemaEnabled: true, cinemaLights: [], cinemaOffDelay: 3, cinemaOnDelay: 3,
+    lite: 'auto', picSoundTile: 'on', picSoundTop: 'on', fireHomeTop: 'on', inputVis: {}, appHintSeen: false,
     favorites: [],
     haHost: '192.168.0.5', haPort: 80,
     haUrl: 'http://192.168.0.5', haUrlAlt: ['https://homeassistant.podolan.de', 'http://homeassistant.local'],
@@ -93,6 +94,13 @@
     { key: 'beatTile', label: 'Kachel im Dock', opts: [['on', 'Anzeigen'], ['off', 'Ausblenden']] },
     { key: 'beatZoom', label: 'Größe der Anzeige', opts: [60, 70, 80, 90, 100, 110, 125, 150].map((z) => [z, z + ' %']) },
     { act: 'beatopen', label: 'Beatify öffnen', icon: 'beat', value: () => '' },
+    { section: 'Fire TV', when: isFireTvS },
+    { key: 'lite', label: 'Leicht-Modus (schneller)', opts: [['auto', 'Automatisch (Fire TV)'], ['on', 'An'], ['off', 'Aus']], when: isFireTvS },
+    { key: 'picSoundTop', label: 'Bild & Ton: Symbol oben rechts', opts: [['on', 'Anzeigen'], ['off', 'Ausblenden']], when: isFireTvS },
+    { key: 'picSoundTile', label: 'Bild & Ton: Kachel im Dock', opts: [['on', 'Anzeigen'], ['off', 'Ausblenden']], when: isFireTvS },
+    { key: 'fireHomeTop', label: 'Fire TV Startseite: Symbol oben rechts', opts: [['on', 'Anzeigen'], ['off', 'Ausblenden']], when: isFireTvS },
+    { act: 'none', label: 'Eingänge (HDMI/Antenne)', value: inputsSummary, when: isFireTvS },
+    { act: 'apphint', label: 'Home-Taste ersetzen (Hilfe)', icon: 'firehome', value: () => '', when: isFireTvS },
     { section: 'Darstellung' },
     { key: 'layout', label: 'Layout', opts: [['dock', 'Dock'], ['list', 'Liste']] },
     { key: 'material', label: 'Material', opts: [['clear', 'Klar getönt'], ['frost', 'Milchglas'], ['dark', 'Dunkel getönt'], ['none', 'Ohne']] },
@@ -176,9 +184,15 @@
   const later = (fn) => setTimeout(fn, 30);
 
   // ------------------------------------------------------------------ Darstellung anwenden
+  /** Leicht-Modus (für Fire TV): keine Effekte/Animationen. 'auto' = an, wenn Fire TV erkannt. */
+  function liteOn() { return cfg.lite === 'on' || (cfg.lite !== 'off' && isFireTv()); }
   function applyCfg() {
     const camBtn = document.querySelector('#topicons [data-act=cams]');
     if (camBtn) camBtn.style.display = cfg.camTop === 'off' ? 'none' : '';
+    const psBtn = document.querySelector('#topicons [data-act=picsound]');
+    if (psBtn) psBtn.style.display = (cfg.picSoundTop === 'off' || !isFireTv()) ? 'none' : '';
+    const fhBtn = document.querySelector('#topicons [data-act=firehome]');
+    if (fhBtn) fhBtn.style.display = (cfg.fireHomeTop === 'off' || !isFireTv()) ? 'none' : '';
     const b = document.body;
     const keep = Array.from(b.classList).filter((c) => c === 'art' || c.startsWith('artclock-'));
     b.className = '';
@@ -189,7 +203,8 @@
     if (cfg.clock === 'off') b.classList.add('clock-off');
     if (cfg.date === 'off') b.classList.add('date-off');
     if (cfg.textSize === 'big') b.classList.add('big');
-    if (cfg.kenburns === 'on') b.classList.add('kenburns');
+    if (cfg.kenburns === 'on' && !liteOn()) b.classList.add('kenburns');
+    if (liteOn()) b.classList.add('lite');
     if (cfg.smart === 'off') b.classList.add('smart-off');
     b.classList.remove('artclock-big', 'artclock-small');
     if (cfg.artClock !== 'off') b.classList.add('artclock-' + cfg.artClock);
@@ -214,8 +229,20 @@
   const DASH_APP = { pkg: '__dashboard__', label: 'Home Assistant', banner: false, virtual: true };
   const BEAT_APP = { pkg: '__beatify__', label: 'Beatify', banner: false, virtual: true };
   const CAM_APP = { pkg: '__cameras__', label: 'Kameras', banner: false, virtual: true };
+  const PICSOUND_APP = { pkg: '__picsound__', label: 'Bild & Ton', banner: false, virtual: true, picsound: true };
+  let tvInputs = [];
+  const isFireTv = () => { try { return !!(Android.isFireTv && Android.isFireTv()); } catch (e) { return false; } };
+  function loadTvInputs() {
+    try { tvInputs = JSON.parse((Android.tvInputs && Android.tvInputs()) || '[]'); } catch (e) { tvInputs = []; }
+  }
+  /** Sichtbarkeit eines Eingangs: 'auto' (wenn erkannt), 'show', 'hide'. */
+  const inputVis = (pkg) => (cfg.inputVis || {})[pkg] || 'auto';
   function loadApps() {
     try { apps = JSON.parse(Android.getApps() || '[]'); } catch (e) { apps = []; }
+    loadTvInputs();
+    // Eingänge (HDMI/Antenne) wie Apps einreihen: 'auto' und 'show' erscheinen, 'hide' nicht.
+    tvInputs.forEach((inp) => { if (inputVis(inp.pkg) !== 'hide') apps.push(Object.assign({ virtual: true, input: true }, inp)); });
+    if (cfg.picSoundTile !== 'off' && isFireTv()) apps.push(PICSOUND_APP);
     if (cfg.camTile !== 'off') apps.unshift(CAM_APP);
     if (cfg.beatTile !== 'off') apps.unshift(BEAT_APP);
     if (cfg.dashTile !== 'off') apps.unshift(DASH_APP);
@@ -264,10 +291,11 @@
     saveCfg({ iconOverrides: o }); renderApps(a.pkg);
   }
   function appIcon(a, forceStyle) {
-    if (a.pkg === DASH_APP.pkg || a.pkg === BEAT_APP.pkg || a.pkg === CAM_APP.pkg) {
+    if (a.input || a.picsound || a.pkg === DASH_APP.pkg || a.pkg === BEAT_APP.pkg || a.pkg === CAM_APP.pkg) {
       const beat = a.pkg === BEAT_APP.pkg; const cam = a.pkg === CAM_APP.pkg;
+      const name = a.picsound ? 'picsound' : a.input ? (a.kind === 'tv' ? 'antenna' : 'hdmi') : beat ? 'beat' : cam ? 'camera' : 'dash';
       const style = forceStyle || iconStyleOf(a);
-      const svg = ICON[beat ? 'beat' : cam ? 'camera' : 'dash'].replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" ').replace(/currentColor/g, '#ffffff').replace('stroke-width="1.7"', 'stroke-width="1.5"');
+      const svg = ICON[name].replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" ').replace(/currentColor/g, '#ffffff').replace('stroke-width="1.7"', 'stroke-width="1.5"');
       const img = h('img', { src: 'data:image/svg+xml;utf8,' + encodeURIComponent(svg) });
       if (style === 'color' || style === 'banner') img.style.cssText = 'background:' + (beat ? 'linear-gradient(135deg,#ff3d77,#7b2ff7)' : cam ? '#006fff' : '#1f6fb5') + ';border-radius:22%;padding:12%';
       return img;
@@ -287,7 +315,15 @@
     if (a.pkg === DASH_APP.pkg) { Android.openDashboard(); return; }
     if (a.pkg === BEAT_APP.pkg) { Android.openBeatify(); return; }
     if (a.pkg === CAM_APP.pkg) { Android.openCameras(); return; }
+    if (a.picsound) { picSoundMenu(); return; }
+    if (a.input) { if (!Android.launchInput(a.id)) toast(a.label + ' lässt sich nicht öffnen'); return; }
     if (!Android.launch(a.pkg)) toast(a.label + ' lässt sich nicht starten');
+  }
+  function picSoundMenu() {
+    menu('Bild & Ton', [
+      { label: 'Bildeinstellungen', act: () => { if (!Android.openPicture()) toast('Nicht verfügbar'); } },
+      { label: 'Toneinstellungen', act: () => { if (!Android.openSound()) toast('Nicht verfügbar'); } }
+    ]);
   }
   function ensureFavs() { if (!cfg.favorites || !cfg.favorites.length) saveCfg({ favorites: favApps().map((a) => a.pkg) }); }
   function moveFav(pkg, delta) {
@@ -333,7 +369,27 @@
     if (k === more) { const a = endMove(true); appMenu(a); return true; }
     return true;
   }
+  function setInputVis(a, mode) {
+    const o = Object.assign({}, cfg.inputVis || {});
+    if (mode === 'auto') delete o[a.pkg]; else o[a.pkg] = mode;
+    const f = (cfg.favorites || []).slice();
+    const has = f.includes(a.pkg);
+    if (mode === 'hide' && has) saveCfg({ inputVis: o, favorites: f.filter((p) => p !== a.pkg) });
+    else if (mode === 'show' && !has) saveCfg({ inputVis: o, favorites: f.concat([a.pkg]) });
+    else saveCfg({ inputVis: o });
+    loadApps(); renderApps(a.pkg);
+  }
   function appMenu(a) {
+    if (a.input) {
+      const cur = inputVis(a.pkg); const mk = (v) => (v === cur ? '  ✓' : '');
+      menu(a.label + ' (Eingang)', [
+        { label: 'Verschieben', act: () => { renderApps(a.pkg); startMove(a); } },
+        { label: 'Anzeigen (in der Leiste)' + mk('show'), act: () => setInputVis(a, 'show') },
+        { label: 'Ausblenden' + mk('hide'), act: () => setInputVis(a, 'hide') },
+        { label: 'Automatisch (wenn erkannt)' + mk('auto'), act: () => setInputVis(a, 'auto') }
+      ]);
+      return;
+    }
     menu(a.label, [
       { label: 'Verschieben', act: () => { renderApps(a.pkg); startMove(a); } },
       { label: 'Symbol ändern …', act: () => iconMenu(a) },
@@ -567,6 +623,7 @@
     const track = h('div', { class: 'scrolltrack' });
     const rows = [];
     SETTINGS.forEach((s) => {
+      if (s.when && !s.when()) return;
       if (s.section) { track.appendChild(h('div', { class: 'section', text: s.section })); return; }
       const val = h('span', { class: 'txt' });
       const thumb = s.act === 'bgpicker' ? h('span', { class: 'thumbv' }) : null;
@@ -605,6 +662,7 @@
   function onCfgChanged(key) {
     if (key === 'haHost' || key === 'haPort') applyHaAddress();
     if (key === 'dashTile' || key === 'beatTile' || key === 'camTile') { syncDashTile(); renderApps(); }
+    if (key === 'picSoundTile' || key === 'lite') { loadApps(); renderApps(); }
     if (key === 'iconStyle') for (const k in iconCache) delete iconCache[k];
     applyCfg();
     if (key === 'layout') { dockOffset = 0; listOffset = 0; renderApps(); }
@@ -627,8 +685,32 @@
       if (!Android.canOverlay()) toast('Popup-Berechtigung fehlt – wird bei der Installation per Befehl gesetzt');
       else { Android.testPopup(); toast('Test-Popup ausgelöst'); }
     } else if (a === 'setup') openSetup();
+    else if (a === 'apphint') showAppButtonHint();
     else if (a === 'update') checkUpdate();
     else if (a === 'android') Android.openAndroidSettings();
+  }
+
+  function isFireTvS() { try { return !!(Android.isFireTv && Android.isFireTv()); } catch (e) { return false; } }
+  function inputsSummary() {
+    try { if (!tvInputs || !tvInputs.length) loadTvInputs(); } catch (e) {}
+    const n = (tvInputs || []).length;
+    return n ? (n + ' erkannt – lange auf einer Kachel: anzeigen/ausblenden') : 'keine erkannt';
+  }
+  /** Hilfe: wie man eine App-Taste der Fernbedienung als Ersatz-Home belegt. */
+  function showAppButtonHint() {
+    const box = h('div', { class: 'sheet', style: 'width:48vw' }, [
+      h('h2', {}, [icon('firehome'), 'Zur Startseite per Tastendruck']),
+      h('p', { class: 'hintp', html:
+        'Die Home-Taste führt beim Fire TV immer zur Amazon-Startseite – das lässt sich nicht ändern. '
+        + 'Belege stattdessen eine freie Taste deiner Fernbedienung mit diesem Launcher:' }),
+      h('ol', { class: 'hintp' }, [
+        h('li', { text: 'Amazon-Einstellungen → Fernbedienung & Bluetooth-Geräte → Tastenzuordnung (oder die App-/Farbtaste gedrückt halten).' }),
+        h('li', { text: 'Dieser App („HA Shield TV Launcher“) eine freie Taste zuweisen.' }),
+        h('li', { text: 'Danach bringt dich diese Taste jederzeit hierher zurück.' })
+      ]),
+      h('p', { class: 'hintp dimtext', text: 'Die belegte Taste ist der zuverlässigste Weg zur Startseite. Bei einem Google-TV- oder Onn-Stick kann der Installer die Home-Taste dagegen direkt umlegen.' })
+    ]);
+    openModal(box);
   }
 
   /** Auswahl des Dashboards: Liste kommt direkt aus Home Assistant. */
@@ -1220,10 +1302,10 @@
 
   // ------------------------------------------------------------------ Start
   function init() {
-    document.querySelectorAll('#topicons .iconbtn').forEach((b) => (b.innerHTML = ICON[{ allapps: 'grid', art: 'art', dash: 'dash', cams: 'camera' }[b.dataset.act] || 'gear']));
+    document.querySelectorAll('#topicons .iconbtn').forEach((b) => (b.innerHTML = ICON[{ allapps: 'grid', art: 'art', dash: 'dash', cams: 'camera', picsound: 'picsound', firehome: 'firehome' }[b.dataset.act] || 'gear']));
     document.querySelectorAll('[data-act]').forEach((b) => {
       const a = b.dataset.act;
-      b._act = () => (a === 'dash' ? Android.openDashboard() : a === 'cams' ? Android.openCameras() : a === 'art' ? enterArt() : a === 'allapps' ? openAllApps() : openSettings());
+      b._act = () => (a === 'dash' ? Android.openDashboard() : a === 'cams' ? Android.openCameras() : a === 'picsound' ? picSoundMenu() : a === 'firehome' ? Android.openFireTvHome() : a === 'art' ? enterArt() : a === 'allapps' ? openAllApps() : openSettings());
     });
     loadCfg(); applyCfg();
     if (needAddressMigration) saveCfg({ haHost: cfg.haHost, haPort: cfg.haPort, haUrl: buildUrl(cfg.haHost, cfg.haPort),
@@ -1234,6 +1316,8 @@
     setInterval(tickClock, 5000);
     setInterval(renderStatus, 30000);
     setFocus(defaultFocus());
+    // Beim ersten Start auf einem Fire TV einmalig den Hinweis zur App-Taste zeigen.
+    if (isFireTvS() && !cfg.appHintSeen) { saveCfg({ appHintSeen: true }); later(showAppButtonHint); }
   }
   window.TV = { openSettings, openAllApps, openLight, openFan, openBgPicker, openSetup, enterArt, exitArt, cfg: () => cfg, setFocus, move, activate };
   init();

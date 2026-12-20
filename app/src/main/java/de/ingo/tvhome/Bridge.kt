@@ -35,6 +35,13 @@ class Bridge(private val activity: MainActivity) {
     @JavascriptInterface fun checkUpdate(): String = Updater.check()
     @JavascriptInterface fun installUpdate(url: String): String = Updater.updateNow(ctx)
 
+    @JavascriptInterface fun isFireTv(): Boolean = Tv.isFireTv(ctx)
+    @JavascriptInterface fun tvInputs(): String = Tv.inputsJson(ctx)
+    @JavascriptInterface fun launchInput(id: String): Boolean = Tv.launchInput(ctx, id)
+    @JavascriptInterface fun openPicture(): Boolean = Tv.openPicture(ctx)
+    @JavascriptInterface fun openSound(): Boolean = Tv.openSound(ctx)
+    @JavascriptInterface fun openFireTvHome(): Boolean = Tv.fireTvHome(ctx)
+
     @JavascriptInterface fun openAndroidSettings() = start(Intent(Settings.ACTION_SETTINGS))
     @JavascriptInterface fun openOverlaySettings() =
         start(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + ctx.packageName)))

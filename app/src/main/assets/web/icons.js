@@ -24,6 +24,11 @@
     film: s('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 8h4M3 12h4M3 16h4M17 8h4M17 12h4M17 16h4"/>'),
     beat: s('<path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>'),
     dash: s('<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><rect x="8" y="13" width="3.5" height="4" rx=".6"/><rect x="12.5" y="13" width="3.5" height="2" rx=".6"/>'),
-    image: s('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 15l5-5 4 4 3-3 6 6"/>')
+    image: s('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 15l5-5 4 4 3-3 6 6"/>'),
+    hdmi: s('<path d="M4 9h16v4l-2 2H6l-2-2z"/><path d="M8 15v2M12 15v2M16 15v2"/>'),
+    antenna: s('<path d="M12 11v10"/><path d="M8 21h8"/><circle cx="12" cy="8" r="2.5"/><path d="M6.5 13.5a7 7 0 0 1 0-11M17.5 2.5a7 7 0 0 1 0 11"/>'),
+    tv: s('<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/>'),
+    picsound: s('<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="8" cy="17" r="2" fill="currentColor"/>'),
+    firehome: s('<path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M14 16l-3-2 3-2"/>')
   };
 })();
