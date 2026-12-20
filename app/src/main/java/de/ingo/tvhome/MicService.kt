@@ -36,9 +36,13 @@ class MicService : Service() {
             if (Build.VERSION.SDK_INT >= 30) startForeground(2, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) else startForeground(2, n)
         } catch (e: Exception) { lastError = "Dienst: ${e.message}" }
         pending = false
-        if (!wanted) stopSelf() else record(applicationContext)
+        if (!keep) { active = false; stopSelf(); return START_NOT_STICKY }
+        active = true
+        if (wanted) record(applicationContext)
         return START_NOT_STICKY
     }
+
+    override fun onDestroy() { active = false; run++; super.onDestroy() }
 
     companion object {
         const val RATE = 16000
@@ -47,14 +51,22 @@ class MicService : Service() {
         @Volatile private var run = 0
         /** Dienst angefordert, aber noch nicht da: vorher beenden würde die App abstürzen lassen. */
         @Volatile private var pending = false
+        /** Dienst läuft. Er bleibt das ganze Gespräch über an; nur die Aufnahme wird pausiert. */
+        @Volatile private var active = false
+        @Volatile private var keep = false
         @Volatile private var sink: ((ByteArray) -> Unit)? = null
         /** Zuletzt benutztes Mikrofon und lautester Wert, für die Einstellungen. */
         @Volatile var used = ""
         @Volatile var peak = 0
         @Volatile var lastError = ""
+        /** Wie oft das Mikrofon nach Stille neu geöffnet wurde. */
+        @Volatile var reopened = 0
 
         fun start(ctx: Context, to: (ByteArray) -> Unit) {
-            sink = to; wanted = true; peak = 0; lastError = ""
+            sink = to; wanted = true; keep = true; peak = 0; lastError = ""
+            // Läuft der Dienst schon, nur die Aufnahme wieder aufnehmen: ein neuer Start aus dem Hintergrund bekäme kein Mikrofon
+            if (active) { record(ctx.applicationContext); return }
+            if (pending) return
             val i = Intent(ctx, MicService::class.java)
             try { pending = true; ctx.startForegroundService(i) } catch (e: Exception) {
                 pending = false
@@ -63,9 +75,13 @@ class MicService : Service() {
             }
         }
 
-        fun stop(ctx: Context) {
-            wanted = false; sink = null; run++
-            if (!pending) ctx.stopService(Intent(ctx, MicService::class.java))
+        /** Aufnahme pausieren, Dienst behalten (zwischen zwei Runden eines Gesprächs). */
+        fun stop(ctx: Context) { wanted = false; sink = null; run++ }
+
+        /** Gespräch vorbei: Aufnahme und Dienst beenden. */
+        fun end(ctx: Context) {
+            stop(ctx); keep = false
+            if (!pending) { active = false; ctx.stopService(Intent(ctx, MicService::class.java)) }
         }
 
         private class Way(val name: String, val source: Int, val device: AudioDeviceInfo?)
@@ -118,13 +134,14 @@ class MicService : Service() {
                                     ctx.getSharedPreferences("mic", Context.MODE_PRIVATE).edit().putString("good", w.name).apply()
                                 }
                                 sink?.invoke(if (n == CHUNK) out else out.copyOf(2 * n))
-                                if (!alive && ++zeros > 24) break // gut 1,5 s nur Nullen
+                                // gut 1,5 s nur Nullen: Weg taugt nicht, oder die Fernbedienung hat ihr Mikrofon abgeschaltet (neu öffnen)
+                                if (top == 0) { if (++zeros > 24) { if (alive) reopened++; break } } else zeros = 0
                             }
                         }
                     } catch (e: Exception) { lastError = e.message ?: "Aufnahme" }
                     try { rec?.stop() } catch (_: Exception) {}
                     rec?.release()
-                    if (id == run && wanted) { i++; Thread.sleep(if (i % all.size == 0) 400 else 60) }
+                    if (id == run && wanted) { if (!alive) i++; Thread.sleep(if (alive) 120 else if (i % all.size == 0) 400 else 60) }
                 }
             }.apply { isDaemon = true; priority = Thread.MAX_PRIORITY }.start()
         }

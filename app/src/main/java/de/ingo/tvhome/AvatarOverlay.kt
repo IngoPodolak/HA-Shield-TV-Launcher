@@ -112,7 +112,7 @@ object AvatarOverlay {
         MicService.start(app) {}
         Thread.sleep(6000)
         val p = MicService.peak; val u = MicService.used; val e = MicService.lastError
-        MicService.stop(app)
+        MicService.end(app)
         return when {
             p == 0 -> "Kein Ton" + (if (u.isNotEmpty()) " über „$u“" else "") + (if (e.isNotEmpty()) " – $e" else ". Android liefert nur Stille.")
             p < 600 -> "Sehr leise (Pegel ${p * 100 / 32768} %) über „$u“. Bitte näher an die Fernbedienung sprechen."
@@ -252,7 +252,7 @@ object AvatarOverlay {
 
     private fun detach() {
         main.removeCallbacks(giveUp)
-        deaf(); speaking(false); MicService.stop(app)
+        deaf(); speaking(false); MicService.end(app)
         open = false; keys = false
         if (!attached) return
         attached = false

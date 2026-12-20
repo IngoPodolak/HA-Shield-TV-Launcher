@@ -60,6 +60,10 @@ const PAGE = `(()=>{const w=document.getElementById('a').shadowRoot?.querySelect
   press(); await nap(6);
   const talk = await cdp(PAGE); note(talk + ' ' + await cdp('Android.avatarKeyState()', 'index.html')); want('Mikrofontaste startet das Gespräch', /"on":true.*"st":"listen"/.test(talk));
   want('Mikrofon liefert Ton-Stücke', (await cdp('n')) > 20);
+  // mehrere Runden hin und her: Aufnahme pausiert und läuft wieder an, ohne den Dienst neu zu starten
+  for (let r = 0; r < 6; r++) { await cdp('avatarMic.stop(window.f1||(window.f1=()=>{}));avatarMic.start(window.f1);1'); await nap(1); }
+  const n1 = await cdp('n'); await nap(3); const n2 = await cdp('n');
+  want('nach sechs Runden kommt weiter Ton', n2 > n1 + 20);
   want('Aufnahme als Mikrofon-Dienst', /MicService/.test(adb('shell dumpsys activity services ' + P)));
   press(); await nap(4);
   want('nochmal drücken beendet', !overlay().length);
