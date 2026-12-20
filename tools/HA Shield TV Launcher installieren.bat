@@ -82,6 +82,50 @@ goto fertig
 echo   Die Original-Startseite bleibt. HA Shield TV Launcher findest du bei deinen Apps.
 
 :fertig
+echo.
+echo  ----------------------------------------------------------------
+echo   Fire TV schneller machen (nur bei Amazon Fire TV sinnvoll)
+echo  ----------------------------------------------------------------
+echo   Schaltet Animationen und einige Amazon-Hintergrund-/Werbedienste ab
+echo   und raeumt den Zwischenspeicher auf. Alles ist umkehrbar ueber
+echo   "HA Shield TV Launcher entfernen.bat".
+echo.
+choice /c JN /m "  Fire TV jetzt optimieren"
+if errorlevel 2 goto keineopt
+
+echo   - Animationen aus ...
+%ADB% -s %T% shell settings put global window_animation_scale 0 >nul 2>&1
+%ADB% -s %T% shell settings put global transition_animation_scale 0 >nul 2>&1
+%ADB% -s %T% shell settings put global animator_duration_scale 0 >nul 2>&1
+
+echo   - Zwischenspeicher aufraeumen ...
+%ADB% -s %T% shell pm trim-caches 999G >nul 2>&1
+
+echo   - Amazon-Werbe-/Hintergrunddienste abschalten (nur falls vorhanden) ...
+rem Nur klar unkritische Werbe-/Mess-/Empfehlungsdienste. Jeder wird nur
+rem abgeschaltet, wenn er existiert, und laesst sich wieder einschalten.
+for %%P in (
+  com.amazon.device.sale.service
+  com.amazon.hedwig
+  com.amazon.bueller.notification
+  com.amazon.device.messaging
+  com.amazon.kindle.cms
+  com.amazon.tv.csapp
+  com.amazon.advertisingidsettings
+  com.amazon.appmanager.poppy
+) do (
+  %ADB% -s %T% shell pm list packages | find "%%P" >nul 2>&1 && (
+    %ADB% -s %T% shell pm disable-user --user 0 %%P >nul 2>&1 && echo       %%P aus
+  )
+)
+echo   Fertig optimiert. Wenn etwas fehlt, einfach den Entfernen-Vorgang
+echo   starten - er schaltet alles wieder ein.
+goto nachopt
+
+:keineopt
+echo   Uebersprungen.
+
+:nachopt
 rem Debugging zusaetzlich auf Port 5555 oeffnen (fuer stilles Update, bis zum naechsten Neustart)
 %ADB% -s %T% tcpip 5555 >nul 2>&1
 echo.
