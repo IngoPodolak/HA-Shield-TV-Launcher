@@ -56,7 +56,7 @@ object AvatarOverlay {
     /** "" = verbunden, sonst ein Hinweis für die Einstellungen. */
     @Volatile var status = "Nicht verbunden"
 
-    private val unload = Runnable { if (!attached) drop() }
+    private val unload = Runnable { if (!attached && !keep()) drop() }
     private val giveUp = Runnable { if (!open) detach() }
 
     fun enabled(ctx: Context) = Config.get(ctx).optBoolean("avatarEnabled", false)
@@ -69,7 +69,7 @@ object AvatarOverlay {
         app = ctx.applicationContext
         val text = m.toString()
         when (m.optString("type")) {
-            "config" -> { config = text; main.post { if (web != null) send("message", text) } }
+            "config" -> { config = text; main.post { if (web != null) send("message", text) else if (keep() && enabled(app)) page() } }
             "hide" -> main.post { if (web != null) send("message", text) }
             "show" -> main.post { if (begin()) send("message", text) }
         }
@@ -81,7 +81,11 @@ object AvatarOverlay {
         if (!enabled(app)) return "Der Avatar ist ausgeschaltet (Einstellungen → Avatar)."
         if (status.isNotEmpty()) return status
         if (!Overlay.canShow(app)) return "Die Popup-Berechtigung fehlt (Einstellungen → Klingel-Popup)."
-        if (!SpeechRecognizer.isRecognitionAvailable(app)) return "Auf diesem Gerät gibt es keine Spracherkennung. Meldungen zeigt der Avatar trotzdem."
+        if (app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            try { app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("askMic", true)) } catch (_: Exception) {}
+            return "Bitte einmal das Mikrofon erlauben."
+        }
+        if (google() && !SpeechRecognizer.isRecognitionAvailable(app)) return "Auf diesem Gerät gibt es keine Google-Spracherkennung."
         main.post { if (begin()) send("toggle", "") }
         return ""
     }
@@ -92,6 +96,27 @@ object AvatarOverlay {
         main.post {
             if (!enabled(app) || (web != null && Config.haUrl(app) != base && !attached)) { detach(); drop() }
             else if (web != null) send("config", pageConfig())
+        }
+    }
+
+    private fun google() = Config.get(app).optString("avatarEars", "ha") == "google"
+
+    /** Mit Mikrofontaste soll es schnell gehen: Seite vorab laden und behalten. */
+    private fun keep() = Config.get(app).optBoolean("avatarKey", false) &&
+        !(app.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager).isLowRamDevice
+
+    /** Mikrofon fünf Sekunden probieren; Ergebnis als Satz. Nicht im Hauptfaden aufrufen. */
+    fun micTest(ctx: Context): String {
+        app = ctx.applicationContext
+        if (app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return "Das Mikrofon ist noch nicht erlaubt."
+        MicService.start(app) {}
+        Thread.sleep(6000)
+        val p = MicService.peak; val u = MicService.used; val e = MicService.lastError
+        MicService.stop(app)
+        return when {
+            p == 0 -> "Kein Ton" + (if (u.isNotEmpty()) " über „$u“" else "") + (if (e.isNotEmpty()) " – $e" else ". Android liefert nur Stille.")
+            p < 600 -> "Sehr leise (Pegel ${p * 100 / 32768} %) über „$u“. Bitte näher an die Fernbedienung sprechen."
+            else -> "Mikrofon funktioniert: Pegel ${p * 100 / 32768} % über „$u“."
         }
     }
 
@@ -106,7 +131,9 @@ object AvatarOverlay {
             .put("volume", c.optInt("avatarVolume", 100))
             .put("voice", c.optString("avatarVoice", "avatar"))
             .put("voice_view", c.optString("avatarVoiceView", "avatar"))
-            .put("hear", SpeechRecognizer.isRecognitionAvailable(app))
+            .put("ears", c.optString("avatarEars", "ha"))
+            .put("talk", c.optString("avatarTalk", "normal"))
+            .put("barge_in", c.optBoolean("avatarBarge", false))
             .toString()
     }
 
@@ -114,6 +141,13 @@ object AvatarOverlay {
         @JavascriptInterface fun config(): String = pageConfig()
         @JavascriptInterface fun token(): String = Config.haToken(app)
         @JavascriptInterface fun state(text: String) { main.post { onState(JSONObject(text)) } }
+        /** Aufnahme beginnen; Rückgabe: Hinweis oder leer. */
+        @JavascriptInterface fun micStart(): String {
+            if (app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return "Das Mikrofon ist noch nicht erlaubt. Öffnen Sie auf der Startseite die Kachel Avatar."
+            main.post { MicService.start(app) { b -> val s = MicService.base64(b); main.post { web?.evaluateJavascript("window.avatarPcm&&avatarPcm('$s')", null) } } }
+            return ""
+        }
+        @JavascriptInterface fun micStop() { main.post { MicService.stop(app) } }
         @JavascriptInterface fun listen() { main.post { hear() } }
         @JavascriptInterface fun unlisten() { main.post { deaf() } }
     }
@@ -139,10 +173,16 @@ object AvatarOverlay {
         web?.evaluateJavascript("window.avatarCommand&&avatarCommand(${JSONObject.quote(cmd)},${JSONObject.quote(arg)})", null)
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
     private fun begin(): Boolean {
         if (!enabled(app) || !Overlay.canShow(app)) return false
         main.removeCallbacks(unload)
+        if (!page()) return false
+        return attach()
+    }
+
+    /** Seite laden, noch ohne Fenster. */
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun page(): Boolean {
         val url = Config.haUrl(app)
         if (url.isEmpty()) return false
         if (web != null && base != url && !attached) drop()
@@ -175,6 +215,10 @@ object AvatarOverlay {
             root = c; web = wv; ready = false
             wv.loadUrl("$base/avatar/screen")
         }
+        return true
+    }
+
+    private fun attach(): Boolean {
         if (!attached) {
             open = false; keys = false
             val p = WindowManager.LayoutParams(
@@ -208,7 +252,7 @@ object AvatarOverlay {
 
     private fun detach() {
         main.removeCallbacks(giveUp)
-        deaf(); speaking(false)
+        deaf(); speaking(false); MicService.stop(app)
         open = false; keys = false
         if (!attached) return
         attached = false

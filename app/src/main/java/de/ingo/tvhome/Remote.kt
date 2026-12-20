@@ -63,6 +63,9 @@ object Remote {
         return false
     }
 
+    /** Befehl abwarten (nicht im Hauptfaden aufrufen). */
+    fun run(ctx: Context, cmd: String): Boolean = try { io.submit<Boolean> { shell(ctx, cmd) }.get(40, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) { false }
+
     /** Gibt true zurück, wenn der Befehl verstanden wurde (die Ausführung läuft im Hintergrund). */
     fun key(ctx: Context, name: String): Boolean {
         MEDIA[name]?.let { code ->

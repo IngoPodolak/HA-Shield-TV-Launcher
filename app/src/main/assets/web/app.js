@@ -12,7 +12,7 @@
     popupEnabled: true, popupPos: 'tr', popupSize: 'm', popupSeconds: 30, popupCam: 'live', camAspect: '4:3', ringPlayback: 'resume',
     dashPath: 'lovelace', dashTitle: 'Übersicht', dashMode: 'view', dashZoom: 75,
     msgEnabled: true, msgSeconds: 15, msgPos: 'tr', msgSize: 'm', dashSidebar: 'hide', dashTile: 'on', beatTile: 'on', camTile: 'on', camTop: 'on', camLayout: 'list', camEvCols: '5', beatZoom: 100,
-    avatarEnabled: false, avatarDisplay: 'tv', avatarLayout: 'auto', avatarTile: 'on', avatarVoiceView: 'avatar', avatarVoice: 'avatar', avatarZoom: 100, avatarVolume: 100,
+    avatarEnabled: false, avatarDisplay: 'tv', avatarLayout: 'auto', avatarTile: 'on', avatarVoiceView: 'avatar', avatarVoice: 'avatar', avatarZoom: 100, avatarVolume: 100, avatarTalk: 'normal', avatarBarge: false, avatarEars: 'ha', avatarKey: false,
     cinemaEnabled: true, cinemaLights: [], cinemaOffDelay: 3, cinemaOnDelay: 3,
     lite: 'auto', picSoundTile: 'on', picSoundTop: 'on', fireHomeTop: 'on', inputVis: {}, appHintSeen: false,
     favorites: [],
@@ -137,8 +137,14 @@
     { key: 'avatarLayout', label: 'Ansicht', opts: [['auto', 'Home Assistant entscheidet'], ['corner', 'In der Ecke'], ['notice', 'Meldung von unten'], ['capsule', 'Kapsel unten'], ['island', 'Kapsel oben'], ['bubble', 'Große Blase'], ['ring', 'Lichtring'], ['controls', 'Antwort mit Reglern'], ['sidebar', 'Seitenleiste'], ['popup', 'Popup mit Chat'], ['full', 'Vollbild']], when: avatarOn },
     { key: 'avatarZoom', label: 'Größe', opts: [70, 80, 90, 100, 115, 130, 150].map((z) => [z, z + ' %']), when: avatarOn },
     { key: 'avatarVolume', label: 'Lautstärke', opts: [[0, 'Stumm'], [25, '25 %'], [50, '50 %'], [75, '75 %'], [100, '100 %']], when: avatarOn },
-    { key: 'avatarVoiceView', label: 'Beim Sprechen zeigen', opts: [['avatar', 'Nur den Avatar'], ['text', 'Mit Text und Reglern']], when: avatarOn },
-    { key: 'avatarVoice', label: 'Stimme im Gespräch', opts: [['avatar', 'Avatar'], ['assistant', 'Assistent'], ['none', 'Stumm']], when: avatarOn },
+    { key: 'avatarVoiceView', label: 'Beim Sprechen und bei Meldungen', opts: [['avatar', 'Nur den Avatar'], ['text', 'Mit Text und Reglern']], when: avatarOn },
+    { key: 'avatarTalk', label: 'Gesprächsart', opts: [['normal', 'Nacheinander (Frage, Antwort)'], ['live', 'Live (Gemini)']], when: avatarOn },
+    { key: 'avatarBarge', label: 'Live: dazwischenreden', opts: [[false, 'Aus'], [true, 'Erlauben']], when: avatarOn },
+    { key: 'avatarVoice', label: 'Stimme (nacheinander)', opts: [['avatar', 'Avatar'], ['assistant', 'Assistent'], ['none', 'Stumm']], when: avatarOn },
+    { key: 'avatarEars', label: 'Spracherkennung (nacheinander)', opts: [['ha', 'Home Assistant'], ['google', 'Google (Android)']], when: avatarOn },
+    { key: 'avatarKey', label: 'Mikrofontaste startet Gespräch', opts: [[false, 'Aus'], [true, 'An']], when: avatarOn },
+    { act: 'avatarlearn', label: 'Andere Taste anlernen', icon: 'avatar', value: () => Android.avatarKeyState(), when: avatarOn },
+    { act: 'avatarmic', label: 'Mikrofon testen', icon: 'avatar', value: () => '', when: avatarOn },
     { key: 'avatarTile', label: 'Kachel im Dock (Gespräch)', opts: [['on', 'Anzeigen'], ['off', 'Ausblenden']], when: avatarOn },
     { key: 'avatarDisplay', label: 'Name des Bildschirms', opts: [['tv', 'tv'], ['shield', 'shield'], ['fernseher', 'fernseher'], ['wohnzimmer_tv', 'wohnzimmer_tv'], ['schlafzimmer_tv', 'schlafzimmer_tv']], when: avatarOn },
     { act: 'none', label: 'Verbindung', value: () => (Android.avatarStatus() || 'Bereit'), when: avatarOn },
@@ -190,9 +196,10 @@
   }
   const fmtDate = (d) => d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
   let toastTimer;
-  function toast(msg) {
+  window.tvToast = (m) => toast(m, 9000);
+  function toast(msg, ms) {
     const t = $('#toast'); t.textContent = msg; t.classList.add('show');
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), ms || 2600);
   }
   const later = (fn) => setTimeout(fn, 30);
 
@@ -683,6 +690,8 @@
   }
   function onCfgChanged(key) {
     if (key === 'haHost' || key === 'haPort') applyHaAddress();
+    if (key === 'avatarKey') { const m = Android.avatarKey(!!cfg.avatarKey); if (m) { saveCfg({ avatarKey: false }); toast(m, 9000); } else if (cfg.avatarKey) toast('Die Mikrofontaste startet jetzt den Avatar.'); }
+    if (key === 'avatarEnabled' && !cfg.avatarEnabled && cfg.avatarKey) { saveCfg({ avatarKey: false }); Android.avatarKey(false); }
     if (key === 'avatarEnabled' && cfg.avatarEnabled && !Android.canOverlay()) toast('Popup-Berechtigung fehlt – wird bei der Installation per Befehl gesetzt');
     if (key === 'dashTile' || key === 'beatTile' || key === 'avatarTile' || key === 'avatarEnabled' || key === 'camTile') { syncDashTile(); renderApps(); }
     if (key === 'picSoundTile' || key === 'lite') { loadApps(); renderApps(); }
@@ -703,6 +712,8 @@
     else if (a === 'dashopen') Android.openDashboard();
     else if (a === 'beatopen') Android.openBeatify();
     else if (a === 'avatartalk') avatarTalk();
+    else if (a === 'avatarmic') { toast('Bitte jetzt fünf Sekunden in die Fernbedienung sprechen …', 6500); Android.avatarMicTest(); }
+    else if (a === 'avatarlearn') toast(Android.avatarLearn() ? 'Jetzt die gewünschte Taste drücken …' : 'Zuerst „Mikrofontaste startet Gespräch“ einschalten.', 8000);
     else if (a === 'avatartest') toast(Android.avatarTest() || 'Der Avatar erscheint gleich …');
     else if (a === 'camopen') Android.openCameras();
     else if (a === 'bgpicker') openBgPicker();

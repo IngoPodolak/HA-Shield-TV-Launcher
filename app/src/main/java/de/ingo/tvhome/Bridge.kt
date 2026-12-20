@@ -41,6 +41,15 @@ class Bridge(private val activity: MainActivity) {
         }
         return AvatarOverlay.talk(ctx)
     }
+    /** Mikrofontaste der Fernbedienung ein-/ausschalten. Rückgabe: Hinweis oder leer. */
+    @JavascriptInterface fun avatarKey(on: Boolean): String {
+        if (on && ctx.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            activity.runOnUiThread { activity.requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 8) }
+        return KeyService.set(ctx, on)
+    }
+    @JavascriptInterface fun avatarKeyState(): String = if (KeyService.running) "Bereit" + (if (KeyService.lastKey.isEmpty()) "" else " · zuletzt: ${KeyService.lastKey}") else "Nicht eingerichtet"
+    @JavascriptInterface fun avatarLearn(): Boolean { KeyService.learning = KeyService.running; return KeyService.running }
+    @JavascriptInterface fun avatarMicTest() { Thread { val r = AvatarOverlay.micTest(ctx); activity.runOnUiThread { activity.toast(r) } }.start() }
     @JavascriptInterface fun avatarTest(): String = when {
         !Overlay.canShow(ctx) -> "Die Popup-Berechtigung fehlt."
         AvatarOverlay.status.isNotEmpty() -> AvatarOverlay.status

@@ -49,6 +49,7 @@ class MainActivity : Activity() {
         web.requestFocus()
         Config.addListener(configListener)
         TvHomeApp.startHaService(this)
+        askMic(intent)
     }
 
     /** Mikrofon erlaubt: das Gespräch mit dem Avatar gleich beginnen. */
@@ -61,6 +62,12 @@ class MainActivity : Activity() {
         @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
             or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE)
+    }
+
+    fun toast(text: String) = js("window.tvToast && tvToast(" + org.json.JSONObject.quote(text) + ")")
+
+    private fun askMic(i: android.content.Intent?) {
+        if (i?.getBooleanExtra("askMic", false) == true) { i.removeExtra("askMic"); requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 7) }
     }
 
     private fun js(code: String) {
@@ -87,6 +94,7 @@ class MainActivity : Activity() {
     /** Home-Taste, während HA Shield TV Launcher schon offen ist: zurück zur Startansicht. */
     override fun onNewIntent(intent: android.content.Intent?) {
         super.onNewIntent(intent)
+        askMic(intent)
         js("window.tvHome && tvHome()")
     }
 

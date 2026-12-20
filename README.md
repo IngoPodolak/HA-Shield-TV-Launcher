@@ -7,7 +7,7 @@ Eine schlichte Startseite im Stil von Dock- und Listen-Layouts über schönen La
 - **Wohnzimmerlicht**: an/aus, dimmen, Lichtfarbe (warm–kalt) und Farben
 - **Deckenventilator**: an/aus und Stufe
 - **Spülmaschine und Backofen**: Restlaufzeit und Endzeit, nur sichtbar wenn sie laufen
-- **Avatar** (abschaltbar): die sprechende Figur der Integration [Avatar](https://github.com/IngoPodolak/Avatar) über jeder App, für Meldungen und Gespräche mit dem Mikrofon der Fernbedienung; Ansicht fest oder von Home Assistant gewählt (Einstellungen → Avatar)
+- **Avatar** (abschaltbar): die sprechende Figur der Integration [Avatar](https://github.com/IngoPodolak/Avatar) über jeder App, für Meldungen und Gespräche mit dem Mikrofon der Fernbedienung; Ansicht fest oder von Home Assistant gewählt (Einstellungen → Avatar). Auf Wunsch startet die Mikrofontaste das Gespräch; dafür richtet der Launcher einen Bedienungshilfen-Dienst ein, der nur diese Taste abfängt
 - **Optionen**: Layout, Material (klar, Milchglas, dunkel), Fokus-Stil, Uhr, Schriftgröße
 - **Hintergrund**: 20 eingebaute Fotos, eigene Fotos vom Handy oder Bing Bild des Tages, fest oder wechselnd
 - **Art Mode**: blendet nach einer Weile alles aus und zeigt nur das Foto und die Uhr
