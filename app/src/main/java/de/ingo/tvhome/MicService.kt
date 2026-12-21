@@ -48,6 +48,9 @@ class MicService : Service() {
     companion object {
         const val RATE = 16000
         private const val CHUNK = 1024
+        /** Ab diesem Pegel ist es echter Ton; darunter nur Rauschen eines stummen Eingangs (die Shield liefert z. B. Werte um 3). */
+        private const val LOUD = 40
+        private const val GOOD = "good2"
         @Volatile private var wanted = false
         @Volatile private var run = 0
         /** Dienst angefordert, aber noch nicht da: vorher beenden würde die App abstürzen lassen. */
@@ -99,7 +102,7 @@ class MicService : Service() {
                 list.add(Way("${d.productName} (${d.type})", MediaRecorder.AudioSource.VOICE_RECOGNITION, d))
             }
             // was zuletzt funktioniert hat, zuerst
-            val good = ctx.getSharedPreferences("mic", Context.MODE_PRIVATE).getString("good", "")
+            val good = ctx.getSharedPreferences("mic", Context.MODE_PRIVATE).getString(GOOD, "")
             return list.sortedBy { if (it.name == good) 0 else 1 }
         }
 
@@ -125,20 +128,23 @@ class MicService : Service() {
                             used = w.name
                             Diag.add("mic ${w.name}: offen, state=${rec.recordingState}")
                             val buf = ShortArray(CHUNK); val out = ByteArray(CHUNK * 2)
-                            var zeros = 0
+                            var zeros = 0; var quiet = 0; var wayPeak = 0
                             while (id == run && wanted) {
                                 val n = rec.read(buf, 0, CHUNK)
                                 if (n <= 0) break
                                 var top = 0
                                 for (k in 0 until n) { val v = buf[k].toInt(); if (abs(v) > top) top = abs(v); out[2 * k] = v.toByte(); out[2 * k + 1] = (v shr 8).toByte() }
                                 if (top > peak) peak = top
-                                if (top > 0 && !alive) {
-                                    alive = true; Diag.add("mic ${w.name}: Ton kommt")
-                                    ctx.getSharedPreferences("mic", Context.MODE_PRIVATE).edit().putString("good", w.name).apply()
+                                if (top > wayPeak) wayPeak = top
+                                if (top >= LOUD && !alive) {
+                                    alive = true; Diag.add("mic ${w.name}: Ton kommt (Pegel $top)")
+                                    ctx.getSharedPreferences("mic", Context.MODE_PRIVATE).edit().putString(GOOD, w.name).apply()
                                 }
                                 sink?.invoke(if (n == CHUNK) out else out.copyOf(2 * n))
                                 // gut 1,5 s nur Nullen: Weg taugt nicht, oder die Fernbedienung hat ihr Mikrofon abgeschaltet (neu öffnen)
-                                if (top == 0) { if (++zeros > 24) { if (alive) reopened++; Diag.add("mic ${w.name}: nur Stille (alive=$alive)"); break } } else zeros = 0
+                                if (top == 0) { if (++zeros > 24) { if (alive) reopened++; Diag.add("mic ${w.name}: nur Nullen (alive=$alive)"); break } } else zeros = 0
+                                // noch kein echter Ton: nach gut 1,5 s den nächsten Eingang probieren
+                                if (!alive) { if (top < LOUD) { if (++quiet > 24) { Diag.add("mic ${w.name}: zu leise (Pegel $wayPeak), nächster"); break } } else quiet = 0 }
                             }
                         }
                     } catch (e: Exception) { lastError = e.message ?: "Aufnahme"; Diag.add("mic ${w.name}: $lastError") }

@@ -77,7 +77,7 @@ object AvatarOverlay {
         when (m.optString("type")) {
             "config" -> { config = text; main.post { if (web != null) send("message", text) else if (keep() && enabled(app)) page() } }
             "hide" -> main.post { if (web != null) send("message", text) }
-            "show" -> main.post { if (begin()) send("message", text) }
+            "show" -> main.post { val was = attached; if (begin()) main.postDelayed({ send("message", text) }, if (was) 0 else 350) }
         }
     }
 
@@ -93,7 +93,8 @@ object AvatarOverlay {
             return "Bitte einmal das Mikrofon erlauben."
         }
         if (google() && !SpeechRecognizer.isRecognitionAvailable(app)) return "Auf diesem Gerät gibt es keine Google-Spracherkennung."
-        main.post { if (begin()) send("toggle", "") }
+        // Erst wenn das Fenster am Bildschirm ist, öffnen: sonst ist die Anfangsanimation vorbei, bevor man sie sieht
+        main.post { val was = attached; if (begin()) main.postDelayed({ send("toggle", "") }, if (was) 0 else 350) }
         return ""
     }
 
@@ -121,7 +122,7 @@ object AvatarOverlay {
         val p = MicService.peak; val u = MicService.used; val e = MicService.lastError
         MicService.end(app)
         return when {
-            p == 0 -> "Kein Ton" + (if (u.isNotEmpty()) " über „$u“" else "") + (if (e.isNotEmpty()) " – $e" else ". Android liefert nur Stille.")
+            p < 40 -> "Kein Ton" + (if (u.isNotEmpty()) " über „$u“" else "") + (if (e.isNotEmpty()) " – $e" else ". Android liefert nur Stille.")
             p < 600 -> "Sehr leise (Pegel ${p * 100 / 32768} %) über „$u“. Bitte näher an die Fernbedienung sprechen."
             else -> "Mikrofon funktioniert: Pegel ${p * 100 / 32768} % über „$u“."
         }
