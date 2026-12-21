@@ -92,6 +92,12 @@ class MicService : Service() {
             if (!pending) { active = false; ctx.stopService(Intent(ctx, MicService::class.java)) }
         }
 
+        private fun usb(w: Way) = w.device?.type.let { it == AudioDeviceInfo.TYPE_USB_DEVICE || it == AudioDeviceInfo.TYPE_USB_HEADSET || it == AudioDeviceInfo.TYPE_USB_ACCESSORY }
+
+        /** Ist ein USB-Mikrofon eingesteckt? Dann kann der Avatar dauerhaft zuhören (z. B. auf ein Aktivierungswort). */
+        fun hasUsb(ctx: Context): Boolean = (ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager)
+            .getDevices(AudioManager.GET_DEVICES_INPUTS).any { it.type == AudioDeviceInfo.TYPE_USB_DEVICE || it.type == AudioDeviceInfo.TYPE_USB_HEADSET || it.type == AudioDeviceInfo.TYPE_USB_ACCESSORY }
+
         private class Way(val name: String, val source: Int, val device: AudioDeviceInfo?)
 
         private fun ways(ctx: Context): List<Way> {
@@ -104,12 +110,16 @@ class MicService : Service() {
                     d.type == AudioDeviceInfo.TYPE_TELEPHONY || d.type == AudioDeviceInfo.TYPE_BUS) continue
                 list.add(Way("${d.productName} (${d.type})", MediaRecorder.AudioSource.VOICE_RECOGNITION, d))
             }
-            list.sortBy { if (it.device?.type == AudioDeviceInfo.TYPE_BUILTIN_MIC) 0 else 1 }
+            // USB-Mikrofon vor allem anderen (hört dauerhaft, nicht nur nach Tastendruck), dann die Fernbedienung
+            list.sortBy { when (it.device?.type) {
+                AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_ACCESSORY -> 0
+                AudioDeviceInfo.TYPE_BUILTIN_MIC -> 1
+                else -> 2 } }
             list.add(Way("Standard", MediaRecorder.AudioSource.VOICE_RECOGNITION, null))
             list.add(Way("Mikrofon", MediaRecorder.AudioSource.MIC, null))
-            // was zuletzt funktioniert hat, zuerst
             val good = ctx.getSharedPreferences("mic", Context.MODE_PRIVATE).getString(GOOD, "")
-            return list.sortedBy { if (it.name == good) 0 else 1 }
+            // was zuletzt funktioniert hat, zuerst – ein eingestecktes USB-Mikrofon aber immer vorn
+            return list.sortedBy { if (usb(it)) 0 else if (it.name == good) 1 else 2 }
         }
 
         /** Nimmt auf; liefert ein Weg nur völlige Stille (lauter Nullen), kommt der nächste dran. */

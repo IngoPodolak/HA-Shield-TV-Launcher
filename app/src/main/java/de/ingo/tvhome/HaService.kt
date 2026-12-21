@@ -159,7 +159,7 @@ class HaService : Service() {
             .put("command_event", "tv_launcher_command")
             .put("avatar_status", AvatarOverlay.status)
             .put("mic_used", MicService.used).put("mic_peak", MicService.peak)
-            .put("mic_error", MicService.lastError).put("mic_reopened", MicService.reopened)
+            .put("mic_error", MicService.lastError).put("mic_reopened", MicService.reopened).put("mic_usb", MicService.hasUsb(this))
             .put("log", org.json.JSONArray(Diag.all()))
         Ha.post(this, "/api/states/sensor.tv_launcher_${deviceId()}", JSONObject().put("state", BuildConfig.VERSION_CODE.toString()).put("attributes", attr))
     }
