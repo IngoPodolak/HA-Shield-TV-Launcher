@@ -66,11 +66,23 @@ class MicService : Service() {
         /** Wie oft das Mikrofon nach Stille neu geöffnet wurde. */
         @Volatile var reopened = 0
 
+        /** Hört zwischen den Gesprächen auf das Aktivierungswort (null: aus). */
+        @Volatile private var idleSink: ((ByteArray) -> Unit)? = null
+
+        fun idle(ctx: Context, to: ((ByteArray) -> Unit)?) {
+            val wasIdle = idleSink != null && sink == idleSink
+            idleSink = to
+            if (to != null) { if (!wanted || wasIdle) start(ctx, to) }
+            else if (wasIdle) end(ctx)
+        }
+
         fun start(ctx: Context, to: (ByteArray) -> Unit) {
+            val was = wanted
             sink = to; wanted = true; keep = true; peak = 0; lastError = ""
             Diag.add("mic start active=$active pending=$pending")
-            // Läuft der Dienst schon, nur die Aufnahme wieder aufnehmen: ein neuer Start aus dem Hintergrund bekäme kein Mikrofon
-            if (active) { record(ctx.applicationContext); return }
+            // Läuft der Dienst schon, nur die Aufnahme wieder aufnehmen: ein neuer Start aus dem Hintergrund bekäme kein Mikrofon.
+            // Nimmt er schon auf (Aktivierungswort), bekommt der Avatar einfach den Ton.
+            if (active) { if (!was) record(ctx.applicationContext); return }
             if (pending) return
             val i = Intent(ctx, MicService::class.java)
             try { pending = true; ctx.startForegroundService(i) } catch (e: Exception) {
@@ -84,11 +96,16 @@ class MicService : Service() {
         fun kick(ctx: Context) { if (wanted && active) { Diag.add("mic: neu öffnen (Taste)"); record(ctx.applicationContext) } }
 
         /** Aufnahme pausieren, Dienst behalten (zwischen zwei Runden eines Gesprächs). */
-        fun stop(ctx: Context) { wanted = false; sink = null; run++ }
+        fun stop(ctx: Context) {
+            // Mit Aktivierungswort läuft die Aufnahme weiter und geht wieder an die Erkennung
+            idleSink?.let { if (active || pending) { sink = it; return } }
+            wanted = false; sink = null; run++
+        }
 
         /** Gespräch vorbei: Aufnahme und Dienst beenden. */
         fun end(ctx: Context) {
-            stop(ctx); keep = false
+            if (idleSink != null && (active || pending)) { stop(ctx); return }
+            wanted = false; sink = null; run++; keep = false
             if (!pending) { active = false; ctx.stopService(Intent(ctx, MicService::class.java)) }
         }
 

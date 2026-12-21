@@ -65,6 +65,8 @@ object AvatarOverlay {
     /** Zustand der Seite: idle, listen, think, talk */
     @Volatile private var st = "idle"
     /** true, solange der Avatar zu sehen ist und 6 s danach. */
+    /** Fenster offen (dann gehört das Mikrofon dem Avatar). */
+    fun busy() = attached
     fun shownAt(now: Long) = attached || now - lastSeen < 6000
 
     fun enabled(ctx: Context) = Config.get(ctx).optBoolean("avatarEnabled", false)
