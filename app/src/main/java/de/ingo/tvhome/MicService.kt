@@ -92,15 +92,18 @@ class MicService : Service() {
         private class Way(val name: String, val source: Int, val device: AudioDeviceInfo?)
 
         private fun ways(ctx: Context): List<Way> {
-            val list = arrayListOf(
-                Way("Standard", MediaRecorder.AudioSource.VOICE_RECOGNITION, null),
-                Way("Mikrofon", MediaRecorder.AudioSource.MIC, null)
-            )
+            // Eingebaute Mikrofone zuerst: über diesen Weg kommt an der Shield der Ton der Fernbedienung
+            val list = arrayListOf<Way>()
             val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
             for (d in am.getDevices(AudioManager.GET_DEVICES_INPUTS)) {
-                if (d.type == AudioDeviceInfo.TYPE_REMOTE_SUBMIX || d.type == AudioDeviceInfo.TYPE_HDMI || d.type == AudioDeviceInfo.TYPE_FM_TUNER || d.type == AudioDeviceInfo.TYPE_TELEPHONY) continue
+                // BUS (21): interner Audioeingang der Shield ohne Mikrofon dahinter
+                if (d.type == AudioDeviceInfo.TYPE_REMOTE_SUBMIX || d.type == AudioDeviceInfo.TYPE_HDMI || d.type == AudioDeviceInfo.TYPE_FM_TUNER ||
+                    d.type == AudioDeviceInfo.TYPE_TELEPHONY || d.type == AudioDeviceInfo.TYPE_BUS) continue
                 list.add(Way("${d.productName} (${d.type})", MediaRecorder.AudioSource.VOICE_RECOGNITION, d))
             }
+            list.sortBy { if (it.device?.type == AudioDeviceInfo.TYPE_BUILTIN_MIC) 0 else 1 }
+            list.add(Way("Standard", MediaRecorder.AudioSource.VOICE_RECOGNITION, null))
+            list.add(Way("Mikrofon", MediaRecorder.AudioSource.MIC, null))
             // was zuletzt funktioniert hat, zuerst
             val good = ctx.getSharedPreferences("mic", Context.MODE_PRIVATE).getString(GOOD, "")
             return list.sortedBy { if (it.name == good) 0 else 1 }
@@ -142,9 +145,9 @@ class MicService : Service() {
                                 }
                                 sink?.invoke(if (n == CHUNK) out else out.copyOf(2 * n))
                                 // gut 1,5 s nur Nullen: Weg taugt nicht, oder die Fernbedienung hat ihr Mikrofon abgeschaltet (neu öffnen)
-                                if (top == 0) { if (++zeros > 24) { if (alive) reopened++; Diag.add("mic ${w.name}: nur Nullen (alive=$alive)"); break } } else zeros = 0
+                                if (top == 0) { if (++zeros > (if (alive) 24 else 48)) { if (alive) reopened++; Diag.add("mic ${w.name}: nur Nullen (alive=$alive)"); break } } else zeros = 0
                                 // noch kein echter Ton: nach gut 1,5 s den nächsten Eingang probieren
-                                if (!alive) { if (top < LOUD) { if (++quiet > 24) { Diag.add("mic ${w.name}: zu leise (Pegel $wayPeak), nächster"); break } } else quiet = 0 }
+                                if (!alive) { if (top < LOUD) { if (++quiet > 48) { Diag.add("mic ${w.name}: zu leise (Pegel $wayPeak), nächster"); break } } else quiet = 0 }
                             }
                         }
                     } catch (e: Exception) { lastError = e.message ?: "Aufnahme"; Diag.add("mic ${w.name}: $lastError") }
