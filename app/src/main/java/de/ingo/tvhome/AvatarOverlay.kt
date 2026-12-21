@@ -27,6 +27,8 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebChromeClient
+import android.webkit.ConsoleMessage
 import android.widget.FrameLayout
 import org.json.JSONObject
 
@@ -82,6 +84,7 @@ object AvatarOverlay {
     /** Gespräch beginnen; läuft schon eins, wird es geschlossen. Gibt einen Hinweis zurück, falls es nicht geht. */
     fun talk(ctx: Context): String {
         app = ctx.applicationContext
+        Diag.add("talk: status='$status' web=${web != null} ready=$ready attached=$attached")
         if (!enabled(app)) return "Der Avatar ist ausgeschaltet (Einstellungen → Avatar)."
         if (status.isNotEmpty()) return status
         if (!Overlay.canShow(app)) return "Die Popup-Berechtigung fehlt (Einstellungen → Klingel-Popup)."
@@ -147,16 +150,18 @@ object AvatarOverlay {
         @JavascriptInterface fun state(text: String) { main.post { onState(JSONObject(text)) } }
         /** Aufnahme beginnen; Rückgabe: Hinweis oder leer. */
         @JavascriptInterface fun micStart(): String {
+            Diag.add("micStart")
             if (app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return "Das Mikrofon ist noch nicht erlaubt. Öffnen Sie auf der Startseite die Kachel Avatar."
             main.post { MicService.start(app) { b -> val s = MicService.base64(b); main.post { web?.evaluateJavascript("window.avatarPcm&&avatarPcm('$s')", null) } } }
             return ""
         }
-        @JavascriptInterface fun micStop() { main.post { MicService.stop(app) } }
-        @JavascriptInterface fun listen() { main.post { hear() } }
+        @JavascriptInterface fun micStop() { Diag.add("micStop peak=${MicService.peak} used=${MicService.used} err=${MicService.lastError}"); main.post { MicService.stop(app) } }
+        @JavascriptInterface fun listen() { Diag.add("listen (Google)"); main.post { hear() } }
         @JavascriptInterface fun unlisten() { main.post { deaf() } }
     }
 
     private fun onState(s: JSONObject) {
+        Diag.add("state $s")
         if (s.optBoolean("ready")) {
             ready = true
             config?.let { js("message", it) }
@@ -205,11 +210,20 @@ object AvatarOverlay {
             wv.isFocusable = false
             wv.isFocusableInTouchMode = false
             wv.addJavascriptInterface(Host(), "AvatarHost")
+            wv.webChromeClient = object : WebChromeClient() {
+                override fun onConsoleMessage(m: ConsoleMessage): Boolean {
+                    if (m.messageLevel() != ConsoleMessage.MessageLevel.LOG && m.messageLevel() != ConsoleMessage.MessageLevel.DEBUG || m.message().startsWith("[avatar]"))
+                        Diag.add("js ${m.messageLevel()}: ${m.message()} (${m.sourceId().substringAfterLast('/')}:${m.lineNumber()})")
+                    return true
+                }
+            }
+            Diag.add("page: laden")
             wv.webViewClient = object : WebViewClient() {
                 // Das Zugriffstoken gibt es nur für die eigene Home-Assistant-Adresse
                 override fun shouldOverrideUrlLoading(view: WebView, r: WebResourceRequest) = !r.url.toString().startsWith("$base/")
-                override fun onReceivedError(view: WebView, r: WebResourceRequest, e: WebResourceError) { if (r.isForMainFrame) fail() }
+                override fun onReceivedError(view: WebView, r: WebResourceRequest, e: WebResourceError) { Diag.add("page error ${e.errorCode} ${r.url}"); if (r.isForMainFrame) fail() }
                 override fun onReceivedHttpError(view: WebView, r: WebResourceRequest, e: WebResourceResponse) {
+                    Diag.add("page http ${e.statusCode} ${r.url}")
                     if (r.isForMainFrame) fail() // beim nächsten Mal neu laden (z. B. nach einem Neustart von Home Assistant)
                 }
                 override fun onRenderProcessGone(view: WebView, d: RenderProcessGoneDetail): Boolean { fail(); return true }
@@ -256,6 +270,7 @@ object AvatarOverlay {
 
     private fun detach() {
         main.removeCallbacks(giveUp)
+        if (attached) { Diag.add("detach"); main.postDelayed({ HaService.reporter?.invoke() }, 500) }
         deaf(); speaking(false); MicService.end(app)
         open = false; keys = false
         if (!attached) return
@@ -306,7 +321,10 @@ object AvatarOverlay {
         } else if (!on) focus?.let { am.abandonAudioFocusRequest(it); focus = null }
     }
 
-    private fun heard(text: String, error: String = "") = send("heard", JSONObject().put("text", text).put("error", error).toString())
+    private fun heard(text: String, error: String = "") {
+        Diag.add("heard '$text' $error")
+        send("heard", JSONObject().put("text", text).put("error", error).toString())
+    }
 
     /** Spracherkennung von Android; nutzt am Fernseher das Mikrofon der Fernbedienung. */
     private fun hear() {

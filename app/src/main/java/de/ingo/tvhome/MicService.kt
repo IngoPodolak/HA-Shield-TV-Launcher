@@ -34,7 +34,8 @@ class MicService : Service() {
             val n: Notification = NotificationCompat.Builder(this, "mic").setContentTitle("Avatar hört zu")
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now).setPriority(NotificationCompat.PRIORITY_MIN).build()
             if (Build.VERSION.SDK_INT >= 30) startForeground(2, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) else startForeground(2, n)
-        } catch (e: Exception) { lastError = "Dienst: ${e.message}" }
+            Diag.add("mic: Dienst im Vordergrund")
+        } catch (e: Exception) { lastError = "Dienst: ${e.message}"; Diag.add("mic: $lastError") }
         pending = false
         if (!keep) { active = false; stopSelf(); return START_NOT_STICKY }
         active = true
@@ -64,6 +65,7 @@ class MicService : Service() {
 
         fun start(ctx: Context, to: (ByteArray) -> Unit) {
             sink = to; wanted = true; keep = true; peak = 0; lastError = ""
+            Diag.add("mic start active=$active pending=$pending")
             // Läuft der Dienst schon, nur die Aufnahme wieder aufnehmen: ein neuer Start aus dem Hintergrund bekäme kein Mikrofon
             if (active) { record(ctx.applicationContext); return }
             if (pending) return
@@ -115,12 +117,13 @@ class MicService : Service() {
                         AudioRecord.Builder().setAudioSource(w.source)
                             .setAudioFormat(AudioFormat.Builder().setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_IN_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
                             .setBufferSizeInBytes(maxOf(min, CHUNK * 8)).build().also { r -> w.device?.let { r.preferredDevice = it } }
-                    } catch (e: Exception) { lastError = e.message ?: "Aufnahme"; null }
+                    } catch (e: Exception) { lastError = e.message ?: "Aufnahme"; Diag.add("mic ${w.name}: $lastError"); null }
                     var alive = false
                     try {
                         if (rec != null && rec.state == AudioRecord.STATE_INITIALIZED) {
                             rec.startRecording()
                             used = w.name
+                            Diag.add("mic ${w.name}: offen, state=${rec.recordingState}")
                             val buf = ShortArray(CHUNK); val out = ByteArray(CHUNK * 2)
                             var zeros = 0
                             while (id == run && wanted) {
@@ -130,15 +133,16 @@ class MicService : Service() {
                                 for (k in 0 until n) { val v = buf[k].toInt(); if (abs(v) > top) top = abs(v); out[2 * k] = v.toByte(); out[2 * k + 1] = (v shr 8).toByte() }
                                 if (top > peak) peak = top
                                 if (top > 0 && !alive) {
-                                    alive = true
+                                    alive = true; Diag.add("mic ${w.name}: Ton kommt")
                                     ctx.getSharedPreferences("mic", Context.MODE_PRIVATE).edit().putString("good", w.name).apply()
                                 }
                                 sink?.invoke(if (n == CHUNK) out else out.copyOf(2 * n))
                                 // gut 1,5 s nur Nullen: Weg taugt nicht, oder die Fernbedienung hat ihr Mikrofon abgeschaltet (neu öffnen)
-                                if (top == 0) { if (++zeros > 24) { if (alive) reopened++; break } } else zeros = 0
+                                if (top == 0) { if (++zeros > 24) { if (alive) reopened++; Diag.add("mic ${w.name}: nur Stille (alive=$alive)"); break } } else zeros = 0
                             }
                         }
-                    } catch (e: Exception) { lastError = e.message ?: "Aufnahme" }
+                    } catch (e: Exception) { lastError = e.message ?: "Aufnahme"; Diag.add("mic ${w.name}: $lastError") }
+                    if (rec != null && rec.state != AudioRecord.STATE_INITIALIZED) Diag.add("mic ${w.name}: nicht initialisiert")
                     try { rec?.stop() } catch (_: Exception) {}
                     rec?.release()
                     if (id == run && wanted) { if (!alive) i++; Thread.sleep(if (alive) 120 else if (i % all.size == 0) 400 else 60) }

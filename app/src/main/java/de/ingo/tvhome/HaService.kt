@@ -35,6 +35,7 @@ class HaService : Service() {
         super.onCreate()
         startForeground(1, buildNotification())
         Config.addListener(configListener)
+        reporter = { Thread { report() }.start() }
         connect()
         Cinema.start(this)
     }
@@ -116,6 +117,7 @@ class HaService : Service() {
                         Thread { report() }.start()
                     }
                     "result" -> if (msg.optInt("id") == 2) {
+                        Diag.add("avatar/subscribe: " + (if (msg.optBoolean("success")) "ok" else msg.optJSONObject("error")?.toString()))
                         if (msg.optBoolean("success")) AvatarOverlay.status = ""
                         else {
                             // Kurz nach einem Neustart von Home Assistant ist die Integration evtl. noch nicht geladen: später neu verbinden
@@ -141,7 +143,7 @@ class HaService : Service() {
         if (dev.isNotEmpty() && dev != deviceId() && dev != "all") return
         when (d.optString("command")) {
             "update" -> Thread { report(Updater.updateNow(this).ifEmpty { "Update wird installiert" }) }.start()
-            "check" -> Thread { report() }.start()
+            "check", "log" -> Thread { report() }.start()
         }
     }
 
@@ -155,6 +157,10 @@ class HaService : Service() {
             .put("installed", BuildConfig.VERSION_CODE).put("latest", info.optInt("latest", 0))
             .put("update_available", info.optBoolean("available")).put("last_result", result)
             .put("command_event", "tv_launcher_command")
+            .put("avatar_status", AvatarOverlay.status)
+            .put("mic_used", MicService.used).put("mic_peak", MicService.peak)
+            .put("mic_error", MicService.lastError).put("mic_reopened", MicService.reopened)
+            .put("log", org.json.JSONArray(Diag.all()))
         Ha.post(this, "/api/states/sensor.tv_launcher_${deviceId()}", JSONObject().put("state", BuildConfig.VERSION_CODE.toString()).put("attributes", attr))
     }
 
@@ -192,6 +198,9 @@ class HaService : Service() {
     fun ring() = ringNow(this)
 
     companion object {
+        /** Sensor neu melden (z. B. nach einem Gespräch mit dem Avatar). */
+        @Volatile var reporter: (() -> Unit)? = null
+
         fun ringNow(ctx: android.content.Context) {
             val cfg = Config.get(ctx)
             if (!cfg.optBoolean("popupEnabled", true)) return
