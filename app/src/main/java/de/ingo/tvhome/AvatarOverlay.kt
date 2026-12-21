@@ -62,6 +62,8 @@ object AvatarOverlay {
     private val giveUp = Runnable { if (!open) detach() }
 
     @Volatile private var lastSeen = 0L
+    /** Zustand der Seite: idle, listen, think, talk */
+    @Volatile private var st = "idle"
     /** true, solange der Avatar zu sehen ist und 6 s danach. */
     fun shownAt(now: Long) = attached || now - lastSeen < 6000
 
@@ -93,6 +95,18 @@ object AvatarOverlay {
             return "Bitte einmal das Mikrofon erlauben."
         }
         if (google() && !SpeechRecognizer.isRecognitionAvailable(app)) return "Auf diesem Gerät gibt es keine Google-Spracherkennung."
+        // Gespräch läuft schon: Die Fernbedienung schickt nur nach einem Tastendruck eine Weile Ton.
+        // Die Taste heißt hier also „ich will etwas sagen“ statt „schließen“ (schließen: Zurück oder Verabschieden).
+        if (attached && open) {
+            main.post {
+                when (st) {
+                    "listen" -> MicService.kick(app)
+                    "think" -> {}
+                    else -> send("talk", "")
+                }
+            }
+            return ""
+        }
         // Erst wenn das Fenster am Bildschirm ist, öffnen: sonst ist die Anfangsanimation vorbei, bevor man sie sieht
         main.post { val was = attached; if (begin()) main.postDelayed({ send("toggle", "") }, if (was) 0 else 350) }
         return ""
@@ -173,6 +187,7 @@ object AvatarOverlay {
         if (!s.has("open")) return
         val was = open
         open = s.optBoolean("open")
+        st = s.optString("state", st)
         keys = s.optBoolean("keys")
         if (open) { main.removeCallbacks(giveUp); window() } else if (was) main.postDelayed({ if (!open) detach() }, 400)
         speaking(open && s.optString("state") == "talk")

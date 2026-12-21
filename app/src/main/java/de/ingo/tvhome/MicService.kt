@@ -80,6 +80,9 @@ class MicService : Service() {
             }
         }
 
+        /** Mikrofontaste erneut gedrückt: die Fernbedienung sendet wieder Ton, also Aufnahme frisch öffnen. */
+        fun kick(ctx: Context) { if (wanted && active) { Diag.add("mic: neu öffnen (Taste)"); record(ctx.applicationContext) } }
+
         /** Aufnahme pausieren, Dienst behalten (zwischen zwei Runden eines Gesprächs). */
         fun stop(ctx: Context) { wanted = false; sink = null; run++ }
 
