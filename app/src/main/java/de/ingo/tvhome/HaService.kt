@@ -107,12 +107,13 @@ class HaService : Service() {
                         if (doorbell.isNotEmpty()) webSocket.send(
                             JSONObject().put("id", 1).put("type", "subscribe_trigger").put("trigger", trigger).toString()
                         )
-                        // Befehle aus Home Assistant (z. B. Update), Ereignis tv_launcher_command
-                        webSocket.send(JSONObject().put("id", 3).put("type", "subscribe_events").put("event_type", "tv_launcher_command").toString())
-                        Thread { report() }.start()
                         if (avatar) webSocket.send(
                             JSONObject().put("id", 2).put("type", "avatar/subscribe").put("display", AvatarOverlay.display(this@HaService)).toString()
                         )
+                        // Befehle aus Home Assistant (z. B. Update), Ereignis tv_launcher_command.
+                        // Home Assistant verlangt steigende Nummern: daher nach 1 und 2.
+                        webSocket.send(JSONObject().put("id", 3).put("type", "subscribe_events").put("event_type", "tv_launcher_command").toString())
+                        Thread { report() }.start()
                     }
                     "result" -> if (msg.optInt("id") == 2) {
                         if (msg.optBoolean("success")) AvatarOverlay.status = ""
