@@ -1014,6 +1014,13 @@
   }
   function exitArt() { document.body.classList.remove('art'); lastKey = Date.now(); }
   let paused = false;
+  // Langsamer Zoom: 60 s hin, 60 s zurück; ein Schritt ist kleiner als ein Bildpunkt und daher nicht als Ruckeln zu sehen
+  setInterval(() => {
+    if (paused || !document.body.classList.contains('kenburns')) return;
+    const k = (1 - Math.cos(Math.PI * (performance.now() / 60000))) / 2;
+    document.body.style.setProperty('--kb', `scale(${(1 + .08 * k).toFixed(5)}) translate(${(-1.5 * k).toFixed(4)}%, ${(-k).toFixed(4)}%)`);
+  }, 250);
+
   setInterval(() => {
     const after = Number(cfg.artAfter) || 0;
     if (!paused && after > 0 && !modals.length && Date.now() - lastKey > after * 60000) enterArt();

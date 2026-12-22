@@ -55,7 +55,7 @@ object Wake {
                         for (i in 0 until (list?.length() ?: 0)) { val p = list!!.getJSONObject(i); if (p.optString("wake_word_entity").isNotEmpty() && p.optString("wake_word_id").isNotEmpty()) { id = p.optString("id"); break } }
                         if (id.isEmpty()) { fail("In Home Assistant hat keine Assist-Pipeline ein Aktivierungswort"); return }
                         webSocket.send(JSONObject().put("id", 2).put("type", "assist_pipeline/run").put("pipeline", id)
-                            .put("start_stage", "wake_word").put("end_stage", "wake_word").put("timeout", 3600)
+                            .put("start_stage", "wake_word").put("end_stage", "wake_word").put("timeout", 300)
                             .put("input", JSONObject().put("sample_rate", MicService.RATE).put("timeout", 0)).toString())
                     } else if (m.optInt("id") == 2 && !m.optBoolean("success")) fail("Pipeline: " + m.optJSONObject("error")?.optString("message"))
                     "event" -> {
