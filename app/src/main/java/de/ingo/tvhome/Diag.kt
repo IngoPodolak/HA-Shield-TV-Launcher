@@ -10,6 +10,7 @@ object Diag {
     private val fmt = SimpleDateFormat("HH:mm:ss", Locale.GERMANY)
 
     @Synchronized fun add(s: String) {
+        android.util.Log.i("tvhome", s.take(300))
         lines.addLast(fmt.format(Date()) + " " + s.take(300))
         while (lines.size > 60) lines.removeFirst()
     }

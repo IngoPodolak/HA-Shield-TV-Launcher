@@ -12,7 +12,7 @@
     popupEnabled: true, popupPos: 'tr', popupSize: 'm', popupSeconds: 30, popupCam: 'live', camAspect: '4:3', ringPlayback: 'resume',
     dashPath: 'lovelace', dashTitle: 'Übersicht', dashMode: 'view', dashZoom: 75,
     msgEnabled: true, msgSeconds: 15, msgPos: 'tr', msgSize: 'm', dashSidebar: 'hide', dashTile: 'on', beatTile: 'on', camTile: 'on', camTop: 'on', camLayout: 'list', camEvCols: '5', beatZoom: 100,
-    avatarEnabled: false, avatarDisplay: 'tv', avatarLayout: 'auto', avatarTile: 'on', avatarVoiceView: 'avatar', avatarVoice: 'avatar', avatarZoom: 100, avatarVolume: 100, avatarTalk: 'normal', avatarBarge: false, avatarEars: 'ha', avatarKey: false, avatarWake: true,
+    avatarEnabled: false, avatarDisplay: 'tv', avatarLayout: 'auto', avatarTile: 'on', avatarVoiceView: 'avatar', avatarVoice: 'avatar', avatarZoom: 100, avatarVolume: 100, avatarTalk: 'normal', avatarBarge: false, avatarEars: 'ha', avatarKey: false, avatarWake: true, webcam: 'off', webcamPause: false, webcamRes: '2160', webcamFps: 30, webcamMbit: 0, webcamNotice: true,
     cinemaEnabled: true, cinemaLights: [], cinemaOffDelay: 3, cinemaOnDelay: 3,
     lite: 'auto', picSoundTile: 'on', picSoundTop: 'on', fireHomeTop: 'on', inputVis: {}, appHintSeen: false,
     favorites: [],
@@ -153,6 +153,15 @@
     { act: 'none', label: 'Verbindung', value: () => (Android.avatarStatus() || 'Bereit'), when: avatarOn },
     { act: 'avatartest', label: 'Testmeldung zeigen', icon: 'avatar', value: () => '', when: avatarOn },
     { act: 'avatartalk', label: 'Gespräch beginnen', icon: 'avatar', value: () => '', when: avatarOn },
+    { section: 'TV-Kamera (USB-Webcam)' },
+    { key: 'webcam', label: 'Kamera im Netz', opts: [['off', 'Aus'], ['demand', 'Bei Bedarf'], ['always', 'Immer an (Personen)']] },
+    { key: 'webcamPause', label: 'Kamera sperren', opts: [[false, 'Nein'], [true, 'Gesperrt']], when: webcamOn },
+    { key: 'webcamRes', label: 'Auflösung', opts: [['2160', '4K'], ['1440', '1440p'], ['1080', '1080p'], ['720', '720p']], when: webcamOn },
+    { key: 'webcamFps', label: 'Bilder pro Sekunde', opts: [[30, '30'], [15, '15'], [10, '10']], when: webcamOn },
+    { key: 'webcamMbit', label: 'Datenrate', opts: [[0, 'Automatisch'], [4, '4 Mbit/s'], [8, '8 Mbit/s'], [12, '12 Mbit/s'], [16, '16 Mbit/s'], [25, '25 Mbit/s']], when: webcamOn },
+    { key: 'webcamNotice', label: 'Hinweis beim Einschalten', opts: [[true, 'Anzeigen'], [false, 'Aus']], when: webcamOn },
+    { act: 'webcamaccess', label: 'Zugangsdaten anzeigen', icon: 'camera', value: () => '', when: webcamOn },
+    { act: 'none', label: 'Zustand', value: () => Android.webcamStatus(), when: webcamOn },
     { section: 'Klingel-Popup' },
     { key: 'popupEnabled', label: 'Popup beim Klingeln', opts: [[true, 'An'], [false, 'Aus']] },
     { key: 'ringPlayback', label: 'Wiedergabe beim Klingeln', opts: [['resume', 'Pause, beim Wegdrücken weiter'], ['pause', 'Nur pausieren'], ['off', 'Weiterlaufen lassen']] },
@@ -653,7 +662,7 @@
     const track = h('div', { class: 'scrolltrack' });
     const rows = [];
     SETTINGS.forEach((s) => {
-      if (s.when && s.when !== avatarOn && !s.when()) return;
+      if (s.when && s.when !== avatarOn && s.when !== webcamOn && !s.when()) return;
       if (s.section) { track.appendChild(h('div', { class: 'section', text: s.section })); return; }
       const val = h('span', { class: 'txt' });
       const thumb = s.act === 'bgpicker' ? h('span', { class: 'thumbv' }) : null;
@@ -662,7 +671,7 @@
         h('div', { class: 'val' }, s.opts ? [icon('left', 'arr'), val, icon('right', 'arr')] : [thumb, val])
       ]);
       const upd = () => {
-        if (s.when === avatarOn) row.style.display = avatarOn() ? '' : 'none';
+        if (s.when === avatarOn || s.when === webcamOn) row.style.display = s.when() ? '' : 'none';
         val.textContent = s.opts ? optLabel(s) : (s.value ? s.value() : '');
         if (thumb) { const b = currentBg(); thumb.style.backgroundImage = b ? 'url("' + (b.thumb || b.url) + '")' : GRADIENTS[0]; }
       };
@@ -702,6 +711,7 @@
     if (key === 'layout') { dockOffset = 0; listOffset = 0; renderApps(); }
     if (key === 'iconStyle' || key === 'labels' || key === 'textSize') renderApps();
     if (key && key.startsWith('bg')) { bgIndex = 0; loadBackgroundLists(); startBg(true); }
+    if (key && key.startsWith('webcam')) Android.webcamSet();
     if (key === 'camPreview' || key === 'smart' || key === 'appliances' || key === 'camAspect') { renderSmart(true); renderStatus(); }
   }
   function settingsAction(a, s) {
@@ -718,6 +728,7 @@
     else if (a === 'avatarlearn') toast(Android.avatarLearn() ? 'Jetzt die gewünschte Taste drücken …' : 'Zuerst „Mikrofontaste startet Gespräch“ einschalten.', 8000);
     else if (a === 'avatartest') toast(Android.avatarTest() || 'Der Avatar erscheint gleich …');
     else if (a === 'camopen') Android.openCameras();
+    else if (a === 'webcamaccess') { const w = JSON.parse(Android.webcamAccess()); toast('Adresse ' + w.address + ' · Benutzer ' + w.user + ' · Passwort ' + w.password, 60000); }
     else if (a === 'bgpicker') openBgPicker();
     else if (a === 'testpopup') {
       if (!Android.canOverlay()) toast('Popup-Berechtigung fehlt – wird bei der Installation per Befehl gesetzt');
@@ -729,6 +740,7 @@
   }
 
   function avatarOn() { return !!cfg.avatarEnabled; }
+  function webcamOn() { return !!cfg.webcam && cfg.webcam !== 'off'; }
   function isFireTvS() { try { return !!(Android.isFireTv && Android.isFireTv()); } catch (e) { return false; } }
   function inputsSummary() {
     try { if (!tvInputs || !tvInputs.length) loadTvInputs(); } catch (e) {}

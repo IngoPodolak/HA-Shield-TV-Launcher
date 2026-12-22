@@ -55,6 +55,23 @@ data:
 
 Ohne Rückfrage installiert er nur, wenn das Netzwerk-Debugging an ist; sonst erscheint der Android-Installationsdialog am Fernseher.
 
+## TV-Kamera: USB-Webcam im Heimnetz
+
+Eine am Shield angesteckte Webcam wird auf Wunsch zur Netzwerkkamera (ONVIF und RTSP). Einschalten unter *Einstellungen → TV-Kamera (USB-Webcam)*:
+
+- **Bei Bedarf**: Die Kamera läuft nur, solange jemand zuschaut.
+- **Immer an**: Die Kamera läuft durchgehend und meldet Personen, Haustiere und Bewegung. Die Erkennung läuft auf dem Shield, nichts geht ins Internet.
+- **Kamera sperren** schaltet sie sofort ab. Aus Home Assistant geht das mit dem Ereignis `tv_launcher_command` und `command: camera_off` bzw. `camera_on`.
+
+*Zugangsdaten anzeigen* nennt Adresse, Benutzer und Passwort; das Passwort wird auf dem Gerät zufällig erzeugt.
+
+- **Home Assistant**: Integration *ONVIF* hinzufügen, Port 8000. Bild, Person, Haustier und Bewegung erscheinen als Entitäten.
+- **UniFi Protect**: Kameras anderer Hersteller zulassen, dann die Kamera übernehmen. Personenmeldungen verschickt sie als ONVIF-Ereignisse im selben Format wie Reolink (`PeopleDetect`, `DogCatDetect`). Protect hält den Stream dauerhaft offen, die Kamera bleibt dort also an, bis sie gesperrt wird.
+
+Auflösung bis 4K, soweit Webcam, USB-Anschluss und Android sie anbieten; sonst nimmt die App die nächstkleinere. Der Stream enthält keinen Ton. Direkt lesbar sind `rtsp://…:8554/main` und `/sub`.
+
+Erkennungsmodell: SSDLite MobileDet (COCO) aus [google-coral/test_data](https://github.com/google-coral/test_data), Apache-Lizenz 2.0.
+
 ## Zurück zur Original-Startseite
 
 ```

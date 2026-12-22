@@ -57,6 +57,14 @@ class Bridge(private val activity: MainActivity) {
                 .put("title", "Fernseher").put("message", "Guten Abend. Ich melde mich ab jetzt auch hier.").put("mood", "f"))) "" else "Home Assistant hat die Testmeldung abgelehnt."
     }
 
+    @JavascriptInterface fun webcamStatus(): String = Webcam.status(ctx)
+    /** Adresse und Zugangsdaten für UniFi Protect und Home Assistant */
+    @JavascriptInterface fun webcamAccess(): String = JSONObject().put("address", Webcam.address()).put("user", Webcam.USER).put("password", Webcam.password(ctx)).toString()
+    /** Einschalten: fragt beim ersten Mal nach der Kamera-Berechtigung. */
+    @JavascriptInterface fun webcamSet() = activity.runOnUiThread {
+        if (Webcam.mode(ctx) != "off" && !Webcam.allowed(ctx)) activity.requestPermissions(arrayOf(android.Manifest.permission.CAMERA), 9) else Webcam.visible(ctx)
+    }
+
     @JavascriptInterface fun checkUpdate(): String = Updater.check()
     @JavascriptInterface fun installUpdate(url: String): String = Updater.updateNow(ctx)
 

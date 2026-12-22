@@ -55,6 +55,7 @@ class MainActivity : Activity() {
     /** Mikrofon erlaubt: das Gespräch mit dem Avatar gleich beginnen. */
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, permissions, results)
+        if (code == 9) Webcam.visible(this)
         if (code == 7 && results.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) AvatarOverlay.talk(this)
     }
 
@@ -79,6 +80,7 @@ class MainActivity : Activity() {
         hideSystemUi()
         web.requestFocus()
         js("window.tvResume && tvResume()")
+        Webcam.visible(this)
     }
 
     override fun onPause() {

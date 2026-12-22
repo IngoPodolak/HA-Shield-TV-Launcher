@@ -1,0 +1,46 @@
+name: TV-Kamera auf Android prüfen
+on:
+  push:
+    branches: [cam-test]
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.9" }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick file ffmpeg && bash tools/fetch_backgrounds.sh
+      - name: APK bauen
+        run: |
+          set -o pipefail
+          if ! gradle :app:assembleDebug --console=plain 2>&1 | tee build.log; then
+            grep -E "^e: |error:|What went wrong" -A2 build.log | head -12 | while read -r l; do echo "::error::$l"; done
+            exit 1
+          fi
+          cp app/build/outputs/apk/debug/app-debug.apk app.apk; ls -la app.apk
+      - name: Nachgebildete Webcam mit einer Person im Bild
+        run: |
+          curl -sfLo p.bmp https://raw.githubusercontent.com/google-coral/test_data/master/grace_hopper.bmp
+          ffmpeg -y -loglevel error -f lavfi -i color=0x5a6e78:s=1280x720 -i p.bmp -filter_complex "[1]scale=-2:600[a];[0][a]overlay=400:120,scale=405:720,pad=1280:720:0:0:red" -frames:v 1 p.png
+          (sudo apt-get install -y -qq v4l2loopback-dkms v4l-utils linux-headers-$(uname -r) && sudo modprobe v4l2loopback devices=1 card_label=Testkamera exclusive_caps=0 && sudo chmod 666 /dev/video0) 2>&1 | tail -4 || true
+          if [ -e /dev/video0 ]; then
+            nohup ffmpeg -loglevel error -re -loop 1 -i p.png -vf "crop=1272:712:'4+4*sin(t*3)':4,scale=1280:720,format=yuv420p" -r 15 -f v4l2 /dev/video0 > ff.log 2>&1 &
+            sleep 3; echo "CAM=webcam0" >> $GITHUB_ENV; echo "::notice::nachgebildete Webcam läuft"
+          else echo "CAM=emulated" >> $GITHUB_ENV; echo "::notice::keine v4l2-Kamera, Emulator-Muster"; fi
+      - run: pip install -q onvif-zeep
+      - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_tablet
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back ${{ env.CAM }}
+          script: python3 tools/test/webcam.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: bilder, path: out }

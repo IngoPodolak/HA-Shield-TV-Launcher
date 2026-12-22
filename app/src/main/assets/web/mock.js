@@ -28,7 +28,7 @@
     testPopup: () => {}, testMessage: () => {}, nfaReady: () => true,
     checkUpdate: () => JSON.stringify({ current: 1, latest: 1, available: false }),
     installUpdate: () => '',
-    openAndroidSettings: () => {}, openOverlaySettings: () => {}, avatarStatus: () => '', avatarTalk: () => '', avatarTest: () => '', avatarKey: () => '', avatarKeyState: () => 'Bereit', avatarLearn: () => true, avatarMicTest: () => {}, openBeatify: () => {}, openCameras: () => {}, protectReady: () => false, openDashboard: () => { window.__dashOpened = (window.__dashOpened || 0) + 1; },
+    openAndroidSettings: () => {}, openOverlaySettings: () => {}, avatarStatus: () => '', webcamStatus: () => 'Läuft · 3840×2160 · 30 Bilder/s', webcamAccess: () => JSON.stringify({ address: '192.168.1.50:8000', user: 'tv', password: 'beispiel1234' }), webcamSet: () => {}, avatarTalk: () => '', avatarTest: () => '', avatarKey: () => '', avatarKeyState: () => 'Bereit', avatarLearn: () => true, avatarMicTest: () => {}, openBeatify: () => {}, openCameras: () => {}, protectReady: () => false, openDashboard: () => { window.__dashOpened = (window.__dashOpened || 0) + 1; },
     httpGet: () => ''
   };
 

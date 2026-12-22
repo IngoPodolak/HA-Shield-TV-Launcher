@@ -14,6 +14,7 @@ android {
         applicationId = "de.ingo.tvhome"
         minSdk = 26
         targetSdk = 33
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64") }
         versionCode = runNumber
         versionName = "1.0.$runNumber"
         buildConfigField("String", "REPO", "\"$repoName\"")
@@ -58,11 +59,13 @@ android {
         }
     }
     androidResources {
-        noCompress += listOf("jpg")
+        noCompress += listOf("jpg", "tflite")
     }
 }
 
 dependencies {
+    // Personen- und Haustiererkennung im Bild der TV-Kamera
+    implementation("org.tensorflow:tensorflow-lite:2.16.1")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.google.zxing:core:3.5.3")

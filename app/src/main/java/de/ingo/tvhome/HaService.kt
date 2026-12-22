@@ -27,7 +27,7 @@ class HaService : Service() {
     private var generation = 0
     private var retryDelay = 5_000L
     private var connectedKey = ""
-    private val configListener: () -> Unit = { main.post { reconnectIfChanged(); AvatarOverlay.refresh(this) } }
+    private val configListener: () -> Unit = { main.post { reconnectIfChanged(); AvatarOverlay.refresh(this); Webcam.tick(this) } }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -39,6 +39,8 @@ class HaService : Service() {
         connect()
         Cinema.start(this)
         Wake.tick(this)
+        Webcam.tick(this)
+        main.postDelayed(object : Runnable { override fun run() { Webcam.tick(this@HaService); main.postDelayed(this, 10_000) } }, 10_000)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
@@ -144,6 +146,8 @@ class HaService : Service() {
         if (dev.isNotEmpty() && dev != deviceId() && dev != "all") return
         when (d.optString("command")) {
             "update" -> Thread { report(Updater.updateNow(this).ifEmpty { "Update wird installiert" }) }.start()
+            // TV-Kamera sperren und freigeben (z. B. als Schalter in Home Assistant)
+            "camera_off", "camera_on" -> { Config.merge(this, JSONObject().put("webcamPause", d.optString("command") == "camera_off")); main.postDelayed({ Thread { report() }.start() }, 1500) }
             "check", "log" -> Thread { report() }.start()
         }
     }
@@ -161,6 +165,7 @@ class HaService : Service() {
             .put("avatar_status", AvatarOverlay.status)
             .put("mic_used", MicService.used).put("mic_peak", MicService.peak)
             .put("mic_error", MicService.lastError).put("mic_reopened", MicService.reopened).put("mic_usb", MicService.hasUsb(this)).put("wake", Wake.status)
+            .put("webcam", Webcam.info(this))
             .put("log", org.json.JSONArray(Diag.all()))
         Ha.post(this, "/api/states/sensor.tv_launcher_${deviceId()}", JSONObject().put("state", BuildConfig.VERSION_CODE.toString()).put("attributes", attr))
     }
