@@ -160,6 +160,7 @@
     { key: 'webcamFps', label: 'Bilder pro Sekunde', opts: [[30, '30'], [15, '15'], [10, '10']], when: webcamOn },
     { key: 'webcamMbit', label: 'Datenrate', opts: [[0, 'Automatisch'], [4, '4 Mbit/s'], [8, '8 Mbit/s'], [12, '12 Mbit/s'], [16, '16 Mbit/s'], [25, '25 Mbit/s']], when: webcamOn },
     { key: 'webcamNotice', label: 'Hinweis beim Einschalten', opts: [[true, 'Anzeigen'], [false, 'Aus']], when: webcamOn },
+    { act: 'webcamjoin', label: 'In Home Assistant einbinden', icon: 'dash', value: () => '', when: webcamOn },
     { act: 'webcamaccess', label: 'Zugangsdaten anzeigen', icon: 'camera', value: () => '', when: webcamOn },
     { act: 'none', label: 'Zustand', value: () => Android.webcamStatus(), when: webcamOn },
     { section: 'Klingel-Popup' },
@@ -728,6 +729,7 @@
     else if (a === 'avatarlearn') toast(Android.avatarLearn() ? 'Jetzt die gewünschte Taste drücken …' : 'Zuerst „Mikrofontaste startet Gespräch“ einschalten.', 8000);
     else if (a === 'avatartest') toast(Android.avatarTest() || 'Der Avatar erscheint gleich …');
     else if (a === 'camopen') Android.openCameras();
+    else if (a === 'webcamjoin') { toast('Wird eingebunden …', 8000); Android.webcamJoin(); }
     else if (a === 'webcamaccess') { const w = JSON.parse(Android.webcamAccess()); toast('Adresse ' + w.address + ' · Benutzer ' + w.user + ' · Passwort ' + w.password, 60000); }
     else if (a === 'bgpicker') openBgPicker();
     else if (a === 'testpopup') {

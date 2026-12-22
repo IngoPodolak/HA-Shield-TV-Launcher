@@ -67,7 +67,7 @@ Die gewählte Auflösung läuft nur, solange jemand den großen Stream ansieht. 
 
 *Zugangsdaten anzeigen* nennt Adresse, Benutzer und Passwort; das Passwort wird auf dem Gerät zufällig erzeugt.
 
-- **Home Assistant**: Integration *ONVIF* hinzufügen, Port 8000. Bild, Person, Haustier und Bewegung erscheinen als Entitäten.
+- **Home Assistant**: am Fernseher *In Home Assistant einbinden* drücken (oder die Integration *ONVIF* von Hand hinzufügen, Port 8000). Bild, Person, Haustier und Bewegung erscheinen als Entitäten.
 - **UniFi Protect**: Kameras anderer Hersteller zulassen, dann die Kamera übernehmen. Personenmeldungen verschickt sie als ONVIF-Ereignisse im selben Format wie Reolink (`PeopleDetect`, `DogCatDetect`). Protect hält den Stream dauerhaft offen, die Kamera bleibt dort also an, bis sie gesperrt wird.
 
 Auflösung bis 4K, soweit Webcam, USB-Anschluss und Android sie anbieten; sonst nimmt die App die nächstkleinere. Der Stream enthält keinen Ton. Direkt lesbar sind `rtsp://…:8554/main` und `/sub`.

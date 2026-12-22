@@ -343,6 +343,32 @@ object Webcam {
             .put("detect_ms", p?.detectMs ?: 0).put("person_score", p?.score ?: 0).put("abilities", abilities(ctx))
     }
 
+    /**
+     * Trägt die Kamera als ONVIF-Gerät in Home Assistant ein (wie „Integration hinzufügen“ von Hand).
+     * Ist sie schon eingetragen, werden Adresse und Passwort dort aufgefrischt.
+     */
+    fun join(ctx: Context): String {
+        if (mode(ctx) == "off") return "Bitte zuerst die Kamera einschalten."
+        val base = Config.haUrl(ctx); val token = Config.haToken(ctx); val ip = Net.localIp() ?: return "Kein Netzwerk"
+        if (base.isEmpty() || token.isEmpty()) return "Home Assistant ist noch nicht verbunden."
+        val http = TvHomeApp.http.newBuilder().readTimeout(60, TimeUnit.SECONDS).build()
+        var code = 0
+        fun send(path: String, d: JSONObject): JSONObject = http.newCall(okhttp3.Request.Builder().url("$base/api/config/config_entries/flow$path").header("Authorization", "Bearer $token")
+            .post(okhttp3.RequestBody.create(null, d.toString().toByteArray())).header("Content-Type", "application/json").build()).execute().use { r -> code = r.code; try { JSONObject(r.body?.string() ?: "{}") } catch (_: Exception) { JSONObject() } }
+        return try {
+            var f = send("", JSONObject().put("handler", "onvif"))
+            if (code == 401 || code == 403) return "Das Home-Assistant-Konto des Launchers darf keine Geräte hinzufügen (Administrator nötig)."
+            val id = f.optString("flow_id"); if (id.isEmpty()) return "Home Assistant antwortet nicht wie erwartet ($code)."
+            if (f.optString("step_id") == "user") f = send("/$id", JSONObject().put("auto", false))
+            if (f.optString("step_id") == "configure") f = send("/$id", JSONObject().put("host", ip).put("port", ONVIF).put("username", USER).put("password", password(ctx)))
+            when (f.optString("type")) {
+                "create_entry" -> "Die Kamera ist jetzt in Home Assistant."
+                "abort" -> if (f.optString("reason") == "already_configured") "Die Kamera war schon in Home Assistant." else "Nicht möglich: ${f.optString("reason")}"
+                else -> "Nicht geklappt: " + (f.optJSONObject("errors")?.toString() ?: "$code")
+            }
+        } catch (e: Exception) { "Nicht geklappt: ${e.message}" }.also { Diag.add("webcam: einbinden – $it") }
+    }
+
     fun address(): String = (Net.localIp() ?: "?") + ":$ONVIF"
 }
 

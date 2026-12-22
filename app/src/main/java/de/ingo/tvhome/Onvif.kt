@@ -299,7 +299,11 @@ class OnvifServer(
     }
 
     /** Eigene Adresse aus Sicht des Fragenden */
-    private fun local(to: InetAddress): String? = try { java.net.DatagramSocket().use { it.connect(to, 9); it.localAddress.hostAddress } } catch (_: Exception) { null }
+    private fun local(to: InetAddress): String? = (try { java.net.DatagramSocket().use { it.connect(to, 9); it.localAddress } } catch (_: Exception) { null }).let { a ->
+        // Anfragen kommen auch über IPv6; die Adresse in der Antwort muss trotzdem IPv4 sein, sonst scheitert die Suche in Home Assistant
+        if (a is java.net.Inet4Address && !a.isAnyLocalAddress) a.hostAddress
+        else NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }.flatMap { it.inetAddresses.toList() }.firstOrNull { it is java.net.Inet4Address && it.isSiteLocalAddress }?.hostAddress
+    }
 
     companion object {
         const val SOAP = "application/soap+xml; charset=utf-8"

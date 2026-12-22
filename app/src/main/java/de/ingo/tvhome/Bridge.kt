@@ -57,6 +57,11 @@ class Bridge(private val activity: MainActivity) {
                 .put("title", "Fernseher").put("message", "Guten Abend. Ich melde mich ab jetzt auch hier.").put("mood", "f"))) "" else "Home Assistant hat die Testmeldung abgelehnt."
     }
 
+    @JavascriptInterface fun webcamJoin() = Thread {
+        val r = Webcam.join(ctx)
+        activity.runOnUiThread { android.widget.Toast.makeText(ctx, r, android.widget.Toast.LENGTH_LONG).show() }
+        HaService.reporter?.invoke()
+    }.start()
     @JavascriptInterface fun webcamStatus(): String = Webcam.status(ctx)
     /** Adresse und Zugangsdaten für UniFi Protect und Home Assistant */
     @JavascriptInterface fun webcamAccess(): String = JSONObject().put("address", Webcam.address()).put("user", Webcam.USER).put("password", Webcam.password(ctx)).toString()
