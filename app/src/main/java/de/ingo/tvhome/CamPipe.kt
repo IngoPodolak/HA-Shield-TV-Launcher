@@ -198,10 +198,10 @@ class CamPipe(private val ctx: Context, val key: String, val full: Boolean, val 
         grid?.let { old -> val shift = g.sum() / 1024 - old.sum() / 1024; val c = g.indices.count { Math.abs(g[it] - old[it] - shift) > 28 }; if (c in 6..900) motionAt = now }
         grid = g
         // Erkennung nur, wenn sich etwas tut oder gerade jemand da ist, sonst alle 3 Sekunden
-        val gap = if (now - personAt < 12_000 || now - petAt < 12_000) 1200 else if (now - motionAt < 4000) 500 else 3000
+        val gap = if (now - personAt < 12_000 || now - petAt < 12_000) 2000 else if (now - motionAt < 4000) 900 else 4000
         if (now - lookedAt >= gap) {
             lookedAt = now
-            val t = ai ?: Interpreter(model(), Interpreter.Options().setNumThreads(1)).also { ai = it }
+            val t = ai ?: Interpreter(model(), Interpreter.Options().setNumThreads(1).setUseXNNPACK(true)).also { ai = it }
             val inp = ByteBuffer.allocateDirect(AI * AI * 3); for (i in 0 until AI * AI) { inp.put(b.get(i * 4)); inp.put(b.get(i * 4 + 1)); inp.put(b.get(i * 4 + 2)) }; inp.rewind()
             val box = Array(1) { Array(100) { FloatArray(4) } }; val cls = Array(1) { FloatArray(100) }; val score = Array(1) { FloatArray(100) }; val num = FloatArray(1)
             t.runForMultipleInputsOutputs(arrayOf<Any>(inp), mapOf(0 to box, 1 to cls, 2 to score, 3 to num))
