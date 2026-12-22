@@ -77,7 +77,10 @@ object Wake {
                                 }
                             }
                             // Abgelaufen ist kein Fehler: sofort weiterhören statt 30 s Pause
-                            "error" -> if (d?.optString("code")?.contains("timeout") == true) restart() else fail(d?.optString("code") + " " + d?.optString("message"))
+                            "error" -> if (d?.optString("code")?.contains("timeout") == true) restart()
+                            // Ein anderes Gerät im Raum hat dasselbe Wort gehört und antwortet
+                            else if (d?.optString("code") == "duplicate_wake_up_detected") { Diag.add("wake: ein anderes Gerät antwortet"); restart() }
+                            else fail(d?.optString("code") + " " + d?.optString("message"))
                             "run-end" -> if (running && webSocket == ws) restart()
                         }
                     }

@@ -170,15 +170,35 @@ class HaService : Service() {
         Ha.post(this, "/api/states/sensor.tv_launcher_${deviceId()}", JSONObject().put("state", BuildConfig.VERSION_CODE.toString()).put("attributes", attr))
     }
 
+    private var ticks = HashMap<String, Pair<String, Long>>()
+    private fun threadTicks(): HashMap<String, Pair<String, Long>> {
+        val out = HashMap<String, Pair<String, Long>>()
+        java.io.File("/proc/self/task").listFiles()?.forEach { f ->
+            try {
+                val s = java.io.File(f, "stat").readText(); val a = s.indexOf('('); val b = s.lastIndexOf(')')
+                val t = s.substring(b + 2).split(' ')
+                out[f.name] = s.substring(a + 1, b) to (t[11].toLong() + t[12].toLong())
+            } catch (_: Exception) {}
+        }
+        return out
+    }
     private var cpuAt = 0L
     private var cpuMs = 0L
     /** Wie viel Rechenzeit diese App seit dem letzten Bericht gebraucht hat und wie viel Speicher frei ist */
     private fun load(): JSONObject {
         val now = android.os.SystemClock.elapsedRealtime(); val used = android.os.Process.getElapsedCpuTime()
         val pct = if (cpuAt > 0 && now > cpuAt) (used - cpuMs) * 100 / (now - cpuAt) else 0
+        val threads = JSONObject(); val secs = (now - cpuAt) / 1000.0
+        if (cpuAt > 0) {
+            // Welche Teile der App rechnen: Prozent eines Kerns seit dem letzten Bericht
+            val seen = threadTicks(); val byName = HashMap<String, Long>()
+            for ((id, v) in seen) byName.merge(v.first, v.second - (ticks[id]?.second ?: 0L), Long::plus)
+            byName.entries.sortedByDescending { it.value }.take(10).forEach { val p = Math.round(it.value / secs); if (p > 0) threads.put(it.key, p) }
+            ticks = seen
+        } else ticks = threadTicks()
         cpuAt = now; cpuMs = used
         val m = android.app.ActivityManager.MemoryInfo(); (getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(m)
-        return JSONObject().put("app_cpu_percent", pct).put("free_mb", m.availMem / 1048576).put("total_mb", m.totalMem / 1048576).put("low_memory", m.lowMemory)
+        return JSONObject().put("app_cpu_percent", pct).put("threads", threads).put("free_mb", m.availMem / 1048576).put("total_mb", m.totalMem / 1048576).put("low_memory", m.lowMemory)
     }
 
     private var urlIndex = 0

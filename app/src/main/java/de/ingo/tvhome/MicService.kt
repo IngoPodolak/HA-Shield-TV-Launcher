@@ -161,6 +161,8 @@ class MicService : Service() {
                             used = w.name
                             Diag.add("mic ${w.name}: offen, state=${rec.recordingState}")
                             val buf = ShortArray(CHUNK); val out = ByteArray(CHUNK * 2)
+                            // Ein USB-Mikrofon ist auch in einem stillen Raum das richtige; nur bei völliger Stille weitersuchen
+                            val loud = if (usb(w)) 2 else LOUD
                             var zeros = 0; var quiet = 0; var wayPeak = 0
                             while (id == run && wanted) {
                                 val n = rec.read(buf, 0, CHUNK)
@@ -169,7 +171,7 @@ class MicService : Service() {
                                 for (k in 0 until n) { val v = buf[k].toInt(); if (abs(v) > top) top = abs(v); out[2 * k] = v.toByte(); out[2 * k + 1] = (v shr 8).toByte() }
                                 if (top > peak) peak = top
                                 if (top > wayPeak) wayPeak = top
-                                if (top >= LOUD && !alive) {
+                                if (top >= loud && !alive) {
                                     alive = true; Diag.add("mic ${w.name}: Ton kommt (Pegel $top)")
                                     ctx.getSharedPreferences("mic", Context.MODE_PRIVATE).edit().putString(GOOD, w.name).apply()
                                 }
@@ -177,7 +179,7 @@ class MicService : Service() {
                                 // gut 1,5 s nur Nullen: Weg taugt nicht, oder die Fernbedienung hat ihr Mikrofon abgeschaltet (neu öffnen)
                                 if (top == 0) { if (++zeros > (if (alive) 24 else 48)) { if (alive) reopened++; Diag.add("mic ${w.name}: nur Nullen (alive=$alive)"); break } } else zeros = 0
                                 // noch kein echter Ton: nach gut 1,5 s den nächsten Eingang probieren
-                                if (!alive) { if (top < LOUD) { if (++quiet > 48) { Diag.add("mic ${w.name}: zu leise (Pegel $wayPeak), nächster"); break } } else quiet = 0 }
+                                if (!alive) { if (top < loud) { if (++quiet > 48) { Diag.add("mic ${w.name}: zu leise (Pegel $wayPeak), nächster"); break } } else quiet = 0 }
                             }
                         }
                     } catch (e: Exception) { lastError = e.message ?: "Aufnahme"; Diag.add("mic ${w.name}: $lastError") }
