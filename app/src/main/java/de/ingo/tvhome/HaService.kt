@@ -165,9 +165,20 @@ class HaService : Service() {
             .put("avatar_status", AvatarOverlay.status)
             .put("mic_used", MicService.used).put("mic_peak", MicService.peak)
             .put("mic_error", MicService.lastError).put("mic_reopened", MicService.reopened).put("mic_usb", MicService.hasUsb(this)).put("wake", Wake.status)
-            .put("webcam", Webcam.info(this))
+            .put("webcam", Webcam.info(this)).put("load", load())
             .put("log", org.json.JSONArray(Diag.all()))
         Ha.post(this, "/api/states/sensor.tv_launcher_${deviceId()}", JSONObject().put("state", BuildConfig.VERSION_CODE.toString()).put("attributes", attr))
+    }
+
+    private var cpuAt = 0L
+    private var cpuMs = 0L
+    /** Wie viel Rechenzeit diese App seit dem letzten Bericht gebraucht hat und wie viel Speicher frei ist */
+    private fun load(): JSONObject {
+        val now = android.os.SystemClock.elapsedRealtime(); val used = android.os.Process.getElapsedCpuTime()
+        val pct = if (cpuAt > 0 && now > cpuAt) (used - cpuMs) * 100 / (now - cpuAt) else 0
+        cpuAt = now; cpuMs = used
+        val m = android.app.ActivityManager.MemoryInfo(); (getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager).getMemoryInfo(m)
+        return JSONObject().put("app_cpu_percent", pct).put("free_mb", m.availMem / 1048576).put("total_mb", m.totalMem / 1048576).put("low_memory", m.lowMemory)
     }
 
     private var urlIndex = 0

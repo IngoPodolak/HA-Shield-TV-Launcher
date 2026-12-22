@@ -63,6 +63,8 @@ Eine am Shield angesteckte Webcam wird auf Wunsch zur Netzwerkkamera (ONVIF und 
 - **Immer an**: Die Kamera läuft durchgehend und meldet Personen, Haustiere und Bewegung. Die Erkennung läuft auf dem Shield, nichts geht ins Internet.
 - **Kamera sperren** schaltet sie sofort ab. Aus Home Assistant geht das mit dem Ereignis `tv_launcher_command` und `command: camera_off` bzw. `camera_on`.
 
+Die gewählte Auflösung läuft nur, solange jemand den großen Stream ansieht. Sonst nimmt die App 720p mit wenigen Bildern pro Sekunde, damit der Fernseher flüssig bleibt. Für Dauerbetrieb mit offenem Stream (UniFi Protect) sind 1080p sinnvoller als 4K.
+
 *Zugangsdaten anzeigen* nennt Adresse, Benutzer und Passwort; das Passwort wird auf dem Gerät zufällig erzeugt.
 
 - **Home Assistant**: Integration *ONVIF* hinzufügen, Port 8000. Bild, Person, Haustier und Bewegung erscheinen als Entitäten.

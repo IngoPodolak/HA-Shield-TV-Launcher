@@ -58,7 +58,7 @@ def listen():
                 v = re.search(r'Name="(?:State|IsMotion)" Value="(\w+)"', x); events.append((str(topic), v and v[1]))
     except Exception as e: note('Ereignisse: ' + repr(e))
 threading.Thread(target=listen, daemon=True).start()
-cfg(webcam='always'); time.sleep(40)
+cfg(webcam='always', webcamRes='1080'); time.sleep(40)
 want('immer an: Kamera läuft', cam())
 mgr = urllib.request.HTTPPasswordMgrWithDefaultRealm(); mgr.add_password(None, 'http://127.0.0.1:8000/', 'tv', pw)
 def snap(f):
@@ -72,6 +72,12 @@ for k in range(0, len(b), 3000): print('::notice::BILD' + b[k:k + 3000], flush=T
 note('Ereignisse ' + str(events[-14:])); 
 want('ONVIF-Ereignisse kommen an', any(v == 'true' for _, v in events))
 if os.environ.get('CAM') == 'webcam0': want('Person erkannt und über ONVIF gemeldet', 'person=true an 1' in adb('logcat -d -s tvhome:I'))
+# Kleiner Stream muss weiterlaufen, wenn jemand den großen öffnet und die Kamera dafür umschaltet
+try:
+    k = subprocess.Popen(['ffmpeg', '-y', '-loglevel', 'error', '-rtsp_transport', 'tcp', '-i', f'rtsp://tv:{pw}@127.0.0.1:8554/sub', '-t', '35', '-c', 'copy', 'out/lang.mp4'])
+    time.sleep(9); rtsp('main', 'out/m2.mp4', pw, 40); k.wait(60); d = probe('out/lang.mp4'); note('durchgehend ' + d)
+    want('kleiner Stream überlebt das Umschalten', float(d.split(',')[4]) > 30)
+except Exception as e: note(repr(e)); want('kleiner Stream überlebt das Umschalten', False)
 # Film läuft im Vordergrund: Kamera muss weiterlaufen
 adb('shell am start -a android.settings.SETTINGS'); time.sleep(75)
 want('läuft im Hintergrund weiter', cam())

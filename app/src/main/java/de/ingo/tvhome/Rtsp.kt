@@ -17,7 +17,7 @@ import kotlin.random.Random
 class Frame(val nals: List<ByteArray>, val ptsUs: Long, val key: Boolean)
 
 /** Ein laufender Videostrom, an dem beliebig viele Zuschauer hängen. */
-class Track(val name: String, val fps: () -> Int, val needKey: () -> Unit) {
+class Track(val name: String, @Volatile var fps: () -> Int, @Volatile var needKey: () -> Unit) {
     @Volatile var sps: ByteArray? = null
     @Volatile var pps: ByteArray? = null
     val sinks = CopyOnWriteArrayList<(Frame) -> Unit>()

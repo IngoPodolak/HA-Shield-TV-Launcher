@@ -55,8 +55,8 @@ object Wake {
                         for (i in 0 until (list?.length() ?: 0)) { val p = list!!.getJSONObject(i); if (p.optString("wake_word_entity").isNotEmpty() && p.optString("wake_word_id").isNotEmpty()) { id = p.optString("id"); break } }
                         if (id.isEmpty()) { fail("In Home Assistant hat keine Assist-Pipeline ein Aktivierungswort"); return }
                         webSocket.send(JSONObject().put("id", 2).put("type", "assist_pipeline/run").put("pipeline", id)
-                            .put("start_stage", "wake_word").put("end_stage", "wake_word")
-                            .put("input", JSONObject().put("sample_rate", MicService.RATE)).toString())
+                            .put("start_stage", "wake_word").put("end_stage", "wake_word").put("timeout", 3600)
+                            .put("input", JSONObject().put("sample_rate", MicService.RATE).put("timeout", 0)).toString())
                     } else if (m.optInt("id") == 2 && !m.optBoolean("success")) fail("Pipeline: " + m.optJSONObject("error")?.optString("message"))
                     "event" -> {
                         val e = m.optJSONObject("event") ?: return
@@ -64,7 +64,8 @@ object Wake {
                         when (e.optString("type")) {
                             "run-start" -> {
                                 handler = d?.optJSONObject("runner_data")?.optInt("stt_binary_handler_id", -1) ?: -1
-                                status = "hört zu"; Diag.add("wake: hört zu")
+                                if (!quiet) Diag.add("wake: hört zu"); quiet = true
+                                status = "hört zu"
                                 main.post { MicService.idle(app) { b -> feed(b) } }
                             }
                             "wake_word-end" -> {
@@ -75,7 +76,8 @@ object Wake {
                                     main.post { AvatarOverlay.talk(app) }
                                 }
                             }
-                            "error" -> fail(d?.optString("code") + " " + d?.optString("message"))
+                            // Abgelaufen ist kein Fehler: sofort weiterhören statt 30 s Pause
+                            "error" -> if (d?.optString("code")?.contains("timeout") == true) restart() else fail(d?.optString("code") + " " + d?.optString("message"))
                             "run-end" -> if (running && webSocket == ws) restart()
                         }
                     }
@@ -94,7 +96,11 @@ object Wake {
 
     private fun restart() { stop("neu"); main.postDelayed({ tick(app) }, 500) }
 
+    /** „hört zu“ nur einmal ins Protokoll, sonst verdrängt es alles andere */
+    @Volatile private var quiet = false
+
     private fun fail(why: String) {
+        quiet = false
         Diag.add("wake: $why"); status = why
         stop(why)
         main.removeCallbacksAndMessages(TICK)

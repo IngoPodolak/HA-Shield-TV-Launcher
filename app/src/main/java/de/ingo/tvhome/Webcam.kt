@@ -54,6 +54,11 @@ object Webcam {
     private val thread by lazy { HandlerThread("webcam").apply { start() } }
     val h by lazy { Handler(thread.looper) }
 
+    /** Gemeinsamer Nullpunkt der Bildzeiten, auch wenn die Kamera zwischendurch neu geöffnet wird */
+    val BASE = System.nanoTime()
+    private val tracks = listOf("main", "sub").associateWith { Track(it, { 30 }) {} }
+    fun track(name: String) = tracks.getValue(name)
+
     private var rtsp: RtspServer? = null
     private var onvif: OnvifServer? = null
     private var multicast: WifiManager.MulticastLock? = null
@@ -111,9 +116,40 @@ object Webcam {
         val key = wantKey()
         if (pipe != null && (!want || pipe!!.key != key || pipe!!.dead)) close(if (!want) (if (paused(app)) "gesperrt" else "niemand schaut zu") else "neu starten")
         if (want && pipe == null && !opening) open(key)
+        pace()
     }
 
-    private fun wantKey(): String = listOf(cfg().optString("webcamRes", "2160"), cfg().optInt("webcamFps", 30), cfg().optInt("webcamMbit", 0)).joinToString("/")
+    private fun res() = cfg().optString("webcamRes", "2160").toIntOrNull() ?: 1080
+    private fun viewing(name: String) = synchronized(users) { (users[name] ?: 0) > 0 }
+
+    /**
+     * Die volle Auflösung läuft nur, solange jemand den großen Stream ansieht: Der Prozessor muss jedes Bild der
+     * USB-Kamera entpacken, bei 4K bremst das den ganzen Fernseher. Für Erkennung und kleines Bild genügt 720p.
+     */
+    private fun wantKey(): String {
+        val full = viewing("main")
+        return listOf(if (full) res() else minOf(res(), 720), cfg().optInt("webcamFps", 30), cfg().optInt("webcamMbit", 0), if (full) 1 else 0).joinToString("/")
+    }
+
+    // Schaut niemand zu, holt die App nur etwa drei Bilder pro Sekunde für die Erkennung
+    private var session: CameraCaptureSession? = null
+    private var request: CaptureRequest? = null
+    private var idle: Boolean? = null
+    private val shot = object : Runnable {
+        override fun run() {
+            val s = session ?: return; val r = request ?: return
+            if (idle != true) return
+            try { s.capture(r, null, h) } catch (_: Exception) {}
+            h.postDelayed(this, 330)
+        }
+    }
+    private fun pace() {
+        val s = session ?: return; val r = request ?: return
+        val want = !viewing("main") && !viewing("sub") && pipe?.subTrack?.sps != null && pipe?.mainTrack?.sps != null
+        if (want == idle) return
+        idle = want; h.removeCallbacks(shot)
+        try { if (want) { s.stopRepeating(); h.postDelayed(shot, 330) } else s.setRepeatingRequest(r, null, h) } catch (e: Exception) { Diag.add("webcam: Takt ${e.message}") }
+    }
 
     private fun servers(on: Boolean) {
         if (on == (onvif != null)) return
@@ -169,7 +205,7 @@ object Webcam {
         val id = find() ?: run { error = "Keine Kamera gefunden"; return }
         if (fails > 0 && System.currentTimeMillis() < retryAt) return
         opening = true
-        val (res, fps, mbit) = key.split("/")
+        val (res, fps, mbit, full) = key.split("/")
         val c = mgr().getCameraCharacteristics(id)
         val sizes = c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)?.getOutputSizes(SurfaceTexture::class.java)?.toList() ?: emptyList()
         // schafft der Encoder die Größe nicht, beim nächsten Versuch eine Stufe kleiner
@@ -177,7 +213,7 @@ object Webcam {
         val ranges = c.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES) ?: emptyArray()
         val range: Range<Int>? = ranges.filter { it.upper <= fps.toInt() }.maxByOrNull { it.upper * 100 + it.lower } ?: ranges.minByOrNull { it.upper }
         val f = minOf(fps.toInt(), range?.upper ?: fps.toInt()).coerceAtLeast(5)
-        val p = try { CamPipe(app, key, size, f, if (mbit.toInt() > 0) mbit.toInt() * 1000 else auto(size, f), ::seen) } catch (e: Exception) { opening = false; if (size.height > 720) limit = if (size.height > 1440) 1440 else if (size.height > 1080) 1080 else 720; failed("Encoder: ${e.message}"); return }
+        val p = try { CamPipe(app, key, full == "1", size, f, if (mbit.toInt() > 0) mbit.toInt() * 1000 else auto(size, f), ::seen) } catch (e: Exception) { opening = false; if (size.height > 720) limit = if (size.height > 1440) 1440 else if (size.height > 1080) 1080 else 720; failed("Encoder: ${e.message}"); return }
         try {
             mgr().openCamera(id, object : CameraDevice.StateCallback() {
                 override fun onOpened(d: CameraDevice) {
@@ -190,10 +226,11 @@ object Webcam {
                                 try {
                                     val r = d.createCaptureRequest(CameraDevice.TEMPLATE_RECORD); r.addTarget(s)
                                     range?.let { r.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
-                                    cs.setRepeatingRequest(r.build(), null, h)
-                                    pipe = p; opening = false; fails = 0; error = ""
+                                    session = cs; request = r.build(); idle = false
+                                    cs.setRepeatingRequest(request!!, null, h)
+                                    pipe = p; h.postDelayed({ pace() }, 4000); opening = false; fails = 0; error = ""
                                     Diag.add("webcam: läuft ${size.width}x${size.height} mit bis zu $f Bildern/s, ${p.kbps} kbit/s")
-                                    notice()
+                                    if (!lately()) notice()
                                 } catch (e: Exception) { opening = false; p.release(); failed("Start: ${e.message}") }
                             }
                             override fun onConfigureFailed(cs: CameraCaptureSession) { opening = false; p.release(); failed("Die Kamera lehnt ${size.width}x${size.height} ab") }
@@ -221,10 +258,15 @@ object Webcam {
 
     private fun close(why: String) {
         val p = pipe ?: return
+        session = null; request = null; idle = null; h.removeCallbacks(shot)
         pipe = null; p.release(); Diag.add("webcam: Kamera aus ($why)")
-        seen(false, false, false)
+        if (why == "neu starten") closedAt = System.currentTimeMillis() else seen(false, false, false)
         HaService.reporter?.invoke()
     }
+
+    /** Umschalten zwischen klein und groß soll nicht jedes Mal einen Hinweis zeigen. */
+    private var closedAt = 0L
+    private fun lately() = System.currentTimeMillis() - closedAt < 15_000
 
     /** Wer im Raum ist, soll merken, dass die Kamera angeht. */
     private fun notice() {
@@ -235,12 +277,13 @@ object Webcam {
     // ------------------------------------------------------------------ Zuschauer
     private fun streams(): List<StreamInfo> {
         val p = pipe
-        val (res, fps, _) = wantKey().split("/")
-        val hh = res.toInt(); val s = p?.size ?: lastSize ?: Size(hh * 16 / 9, hh)
-        val f = p?.fps ?: fps.toInt()
-        return listOf(StreamInfo("main", s.width, s.height, f, p?.kbps ?: auto(s, f)), StreamInfo("sub", CamPipe.SUB_W, CamPipe.subH(s), minOf(15, f), CamPipe.SUB_KBPS))
+        val s = (if (p?.full == true) p.size else mainSize()) ?: Size(res() * 16 / 9, res())
+        val f = cfg().optInt("webcamFps", 30); val mbit = cfg().optInt("webcamMbit", 0)
+        return listOf(StreamInfo("main", s.width, s.height, f, if (mbit > 0) mbit * 1000 else auto(s, f)), StreamInfo("sub", CamPipe.SUB_W, CamPipe.subH(s), minOf(15, f), CamPipe.SUB_KBPS))
     }
-    @Volatile var lastSize: Size? = null
+    private fun mainSize(): Size? = try {
+        find()?.let { best(mgr().getCameraCharacteristics(it).get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)?.getOutputSizes(SurfaceTexture::class.java)?.toList() ?: emptyList(), minOf(res(), limit)) }
+    } catch (_: Exception) { null }
 
     /** Ein Zuschauer kommt: Kamera einschalten und warten, bis das Bild da ist. */
     private fun take(name: String): Track? {
@@ -249,7 +292,7 @@ object Webcam {
         h.post { apply() }
         val end = System.currentTimeMillis() + 9000
         while (System.currentTimeMillis() < end) {
-            val t = pipe?.let { if (name == "main") it.mainTrack else it.subTrack }
+            val t = pipe?.let { if (name == "sub") it.subTrack else if (it.full) it.mainTrack else null }
             if (t?.sps != null && t.pps != null) return t
             Thread.sleep(50)
         }
@@ -296,7 +339,7 @@ object Webcam {
     fun info(ctx: Context): JSONObject {
         val p = pipe
         return JSONObject().put("mode", mode(ctx)).put("paused", paused(ctx)).put("running", p != null).put("status", status(ctx)).put("person", person).put("pet", pet)
-            .put("viewers", rtsp?.viewers?.size ?: 0).put("event_listeners", onvif?.listeners ?: 0).put("size", p?.let { "${it.size.width}x${it.size.height}" } ?: "").put("fps", p?.measured ?: 0)
+            .put("viewers", rtsp?.viewers?.size ?: 0).put("event_listeners", onvif?.listeners ?: 0).put("size", p?.let { "${it.size.width}x${it.size.height}" } ?: "").put("fps", p?.measured ?: 0).put("saving", idle == true)
             .put("detect_ms", p?.detectMs ?: 0).put("person_score", p?.score ?: 0).put("abilities", abilities(ctx))
     }
 

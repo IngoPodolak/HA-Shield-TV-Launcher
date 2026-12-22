@@ -31,7 +31,7 @@ import java.util.concurrent.TimeUnit
  * Weg des Kamerabilds: Kamera → Grafikchip → zwei Hardware-Encoder (volle Größe und klein)
  * und wenige Male pro Sekunde ein kleines Bild an die Erkennung.
  */
-class CamPipe(private val ctx: Context, val key: String, val size: Size, val fps: Int, val kbps: Int, private val seen: (Boolean, Boolean, Boolean) -> Unit) {
+class CamPipe(private val ctx: Context, val key: String, val full: Boolean, val size: Size, val fps: Int, val kbps: Int, private val seen: (Boolean, Boolean, Boolean) -> Unit) {
     var device: CameraDevice? = null
     @Volatile var dead = false; private set
     @Volatile var measured = 0; private set
@@ -42,8 +42,9 @@ class CamPipe(private val ctx: Context, val key: String, val size: Size, val fps
 
     private val th = HandlerThread("webcam-gl").apply { start() }
     private val h = Handler(th.looper)
-    private val dt = HandlerThread("webcam-ki", Thread.MIN_PRIORITY + 1).apply { start() }
+    private val dt = HandlerThread("webcam-ki", android.os.Process.THREAD_PRIORITY_BACKGROUND).apply { start() }
     private val dh = Handler(dt.looper)
+    private var told = false
     private val main: Enc
     private val sub: Enc
     val mainTrack get() = main.track
@@ -59,7 +60,6 @@ class CamPipe(private val ctx: Context, val key: String, val size: Size, val fps
     private val quad = ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder()).asFloatBuffer().apply { put(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)); position(0) }
 
     init {
-        Webcam.lastSize = size
         fun quit() { th.quitSafely(); dt.quitSafely() }
         main = try { Enc("main", size.width, size.height, fps, kbps) } catch (e: Exception) { quit(); throw e }
         sub = try { Enc("sub", SUB_W, subH(size), minOf(15, fps), SUB_KBPS) } catch (e: Exception) { main.release(); quit(); throw e }
@@ -82,7 +82,8 @@ class CamPipe(private val ctx: Context, val key: String, val size: Size, val fps
         val codec: MediaCodec = MediaCodec.createEncoderByType("video/avc")
         val surface: Surface
         var egl: EGLSurface = EGL14.EGL_NO_SURFACE
-        val track = Track(name, { f }) { key() }
+        /** Gehört der Kamera, nicht dem Encoder: Zuschauer bleiben dran, wenn die Kamera neu geöffnet wird */
+        val track = Webcam.track(name).also { it.sps = null; it.pps = null; it.fps = { f }; it.needKey = { key() } }
         private val t = HandlerThread("webcam-$name").apply { start() }
 
         init {
@@ -148,9 +149,9 @@ class CamPipe(private val ctx: Context, val key: String, val size: Size, val fps
         try {
             input.updateTexImage(); input.getTransformMatrix(m); lastFrame = System.currentTimeMillis()
             val now = System.nanoTime(); if (zero < 0) zero = now
-            val pts = now - zero // eigene Uhr: manche USB-Kameras liefern unbrauchbare Zeitstempel
+            val pts = now - Webcam.BASE // eigene Uhr: manche USB-Kameras liefern unbrauchbare Zeitstempel
             if (zero == now) Diag.add("webcam: Bildlage " + listOf(0, 1, 4, 5, 12, 13).joinToString(" ") { "%.2f".format(m[it]) })
-            count++; if (since == 0L) since = now else if (now - since > 2_000_000_000L) { measured = (count * 1_000_000_000L / (now - since)).toInt(); count = 0; since = now }
+            count++; if (since == 0L) since = now else if (now - since > 2_000_000_000L) { measured = (count * 1_000_000_000L / (now - since)).toInt(); count = 0; since = now; if (!told && now - zero > 8_000_000_000L) { told = true; Diag.add("webcam: ${size.width}x${size.height} schafft $measured Bilder/s") } }
             if (main.wanted()) encode(main, pts)
             if (sub.wanted() && now - lastSub > 1_000_000_000L / 16) { lastSub = now; encode(sub, pts) }
             if (now - lastSmall > 300_000_000L && !looking) { lastSmall = now; small() }
@@ -180,7 +181,7 @@ class CamPipe(private val ctx: Context, val key: String, val size: Size, val fps
     @Volatile private var looking = false
     private var ai: Interpreter? = null
     private var grid: IntArray? = null
-    private var motionAt = 0L; private var personAt = 0L; private var petAt = 0L; private var lookedAt = 0L; private var hits = 0; private var petHits = 0
+    private var motionAt = 0L; private var personAt = if (Webcam.person) System.currentTimeMillis() else 0L; private var petAt = if (Webcam.pet) System.currentTimeMillis() else 0L; private var lookedAt = 0L; private var hits = 0; private var petHits = 0
 
     private fun small() {
         looking = true
@@ -197,9 +198,10 @@ class CamPipe(private val ctx: Context, val key: String, val size: Size, val fps
         grid?.let { old -> val shift = g.sum() / 1024 - old.sum() / 1024; val c = g.indices.count { Math.abs(g[it] - old[it] - shift) > 28 }; if (c in 6..900) motionAt = now }
         grid = g
         // Erkennung nur, wenn sich etwas tut oder gerade jemand da ist, sonst alle 3 Sekunden
-        if (now - motionAt < 4000 || now - personAt < 12_000 || now - petAt < 12_000 || now - lookedAt > 3000) {
+        val gap = if (now - personAt < 12_000 || now - petAt < 12_000) 1200 else if (now - motionAt < 4000) 500 else 3000
+        if (now - lookedAt >= gap) {
             lookedAt = now
-            val t = ai ?: Interpreter(model(), Interpreter.Options().setNumThreads(2)).also { ai = it }
+            val t = ai ?: Interpreter(model(), Interpreter.Options().setNumThreads(1)).also { ai = it }
             val inp = ByteBuffer.allocateDirect(AI * AI * 3); for (i in 0 until AI * AI) { inp.put(b.get(i * 4)); inp.put(b.get(i * 4 + 1)); inp.put(b.get(i * 4 + 2)) }; inp.rewind()
             val box = Array(1) { Array(100) { FloatArray(4) } }; val cls = Array(1) { FloatArray(100) }; val score = Array(1) { FloatArray(100) }; val num = FloatArray(1)
             t.runForMultipleInputsOutputs(arrayOf<Any>(inp), mapOf(0 to box, 1 to cls, 2 to score, 3 to num))
