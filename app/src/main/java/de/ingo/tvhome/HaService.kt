@@ -148,6 +148,8 @@ class HaService : Service() {
             "update" -> Thread { report(Updater.updateNow(this).ifEmpty { "Update wird installiert" }) }.start()
             // TV-Kamera sperren und freigeben (z. B. als Schalter in Home Assistant)
             "camera_off", "camera_on" -> { Config.merge(this, JSONObject().put("webcamPause", d.optString("command") == "camera_off")); main.postDelayed({ Thread { report() }.start() }, 1500) }
+            // Gesprächsart des Avatars: gleichzeitig (Gemini Live) oder nacheinander
+            "talk_live", "talk_normal" -> { Config.merge(this, JSONObject().put("avatarTalk", d.optString("command").removePrefix("talk_"))); main.postDelayed({ Thread { report() }.start() }, 500) }
             "check", "log" -> Thread { report() }.start()
         }
     }
@@ -165,6 +167,7 @@ class HaService : Service() {
             .put("avatar_status", AvatarOverlay.status)
             .put("mic_used", MicService.used).put("mic_peak", MicService.peak)
             .put("mic_error", MicService.lastError).put("mic_reopened", MicService.reopened).put("mic_usb", MicService.hasUsb(this)).put("wake", Wake.status)
+            .put("avatar_talk", Config.get(this).optString("avatarTalk", "normal"))
             .put("webcam", Webcam.info(this)).put("load", load())
             .put("log", org.json.JSONArray(Diag.all()))
         Ha.post(this, "/api/states/sensor.tv_launcher_${deviceId()}", JSONObject().put("state", BuildConfig.VERSION_CODE.toString()).put("attributes", attr))
