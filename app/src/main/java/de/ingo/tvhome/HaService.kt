@@ -157,7 +157,18 @@ class HaService : Service() {
             // Selbst auf das Aktivierungswort hören oder das einem Lautsprecher im Raum überlassen
             "wake_on", "wake_off" -> { Config.merge(this, JSONObject().put("avatarWake", d.optString("command") == "wake_on")); Wake.tick(this); main.postDelayed({ Thread { report() }.start() }, 1500) }
             "check", "log" -> Thread { report() }.start()
+            // --- Steuerung durch den Avatar / Home Assistant: App starten, Inhalt öffnen, Wiedergabe ---
+            "launch", "app" -> exec { Control.launch(this, d.optString("app", d.optString("arg"))) }
+            "open", "url", "deeplink" -> exec { Control.open(this, d.optString("url", d.optString("arg")), d.optString("app")) }
+            "youtube" -> exec { Control.youtube(this, d.optString("query", d.optString("arg")), d.optString("video", d.optString("video_id"))) }
+            "media", "playback" -> exec { Control.media(this, d.optString("action", d.optString("arg"))) }
+            "nav", "navigate" -> exec { Control.nav(this, d.optString("action", d.optString("arg"))) }
         }
+    }
+
+    /** Steuerbefehl im UI-Thread ausführen und das Ergebnis als last_result an Home Assistant zurückmelden. */
+    private fun exec(block: () -> String) {
+        main.post { val r = try { block() } catch (e: Exception) { "Fehler: ${e.message}" }; Thread { report(r) }.start() }
     }
 
     private fun deviceId() = android.os.Build.MODEL.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifEmpty { "tv" }

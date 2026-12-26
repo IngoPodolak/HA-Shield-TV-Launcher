@@ -14,8 +14,8 @@ import android.view.accessibility.AccessibilityEvent
  * Android erlaubt das in jeder App nur einem Dienst für Bedienungshilfen. Bildschirminhalte liest er nicht.
  */
 class KeyService : AccessibilityService() {
-    override fun onServiceConnected() { running = true }
-    override fun onDestroy() { running = false; super.onDestroy() }
+    override fun onServiceConnected() { running = true; instance = this }
+    override fun onDestroy() { running = false; if (instance === this) instance = null; super.onDestroy() }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
     override fun onInterrupt() {}
 
@@ -48,6 +48,8 @@ class KeyService : AccessibilityService() {
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_POWER, KeyEvent.KEYCODE_SLEEP
         )
         @Volatile var running = false
+        /** Der laufende Dienst, für app-übergreifende Aktionen wie Zurück/Übersicht. */
+        @Volatile var instance: KeyService? = null
         @Volatile var learning = false
         /** Zuletzt gesehene Taste, hilft beim Einrichten. */
         @Volatile var lastKey = ""
