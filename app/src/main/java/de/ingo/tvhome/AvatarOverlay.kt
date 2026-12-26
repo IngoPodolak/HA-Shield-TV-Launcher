@@ -58,6 +58,11 @@ object AvatarOverlay {
     /** "" = verbunden, sonst ein Hinweis für die Einstellungen. */
     @Volatile var status = "Nicht verbunden"
 
+    /** Zeigt gerade das Gespräch eines Sprachlautsprechers. */
+    private var mirroring = false
+    private var hold: ArrayList<Pair<String, String>>? = null
+    fun mirrors(ctx: Context) = Config.get(ctx).optBoolean("avatarMirror", true)
+
     private val unload = Runnable { if (!attached && !keep()) drop() }
     private val giveUp = Runnable { if (!open) detach() }
 
@@ -81,6 +86,17 @@ object AvatarOverlay {
         when (m.optString("type")) {
             "config" -> { config = text; main.post { if (web != null) send("message", text) else if (keep() && enabled(app)) page() } }
             "hide" -> main.post { if (web != null) send("message", text) }
+            // Ein Sprachlautsprecher im selben Raum führt ein Gespräch: hier nur zeigen, der Ton kommt von dort
+            "mirror" -> main.post {
+                if (m.optJSONObject("event")?.optString("type") != "open") { if (mirroring) send("message", text) }
+                else if (mirrors(app) && (app.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive && !(attached && open && !mirroring)) {
+                    val was = attached
+                    mirroring = begin()
+                    Diag.add("mirror: $mirroring")
+                    // Reihenfolge behalten: was gleich danach kommt, wartet hinter dieser Nachricht
+                    if (mirroring) { if (was) send("message", text) else { hold = ArrayList(); send("message", text); main.postDelayed({ val h = hold; hold = null; h?.forEach { send(it.first, it.second) } }, 350) } }
+                }
+            }
             "show" -> main.post { val was = attached; if (begin()) main.postDelayed({ send("message", text) }, if (was) 0 else 350) }
         }
     }
@@ -96,6 +112,7 @@ object AvatarOverlay {
             try { app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("askMic", true)) } catch (_: Exception) {}
             return "Bitte einmal das Mikrofon erlauben."
         }
+        if (mirroring && attached) return ""
         if (google() && !SpeechRecognizer.isRecognitionAvailable(app)) return "Auf diesem Gerät gibt es keine Google-Spracherkennung."
         // Gespräch läuft schon: Die Fernbedienung schickt nur nach einem Tastendruck eine Weile Ton.
         // Die Taste heißt hier also „ich will etwas sagen“ statt „schließen“ (schließen: Zurück oder Verabschieden).
@@ -192,10 +209,11 @@ object AvatarOverlay {
         st = s.optString("state", st)
         keys = s.optBoolean("keys")
         if (open) { main.removeCallbacks(giveUp); window() } else if (was) main.postDelayed({ if (!open) detach() }, 400)
-        speaking(open && s.optString("state") == "talk")
+        // Hört ein Lautsprecher im Raum zu, wird der Film das ganze Gespräch über leiser
+        speaking(open && (mirroring || s.optString("state") == "talk"))
     }
 
-    private fun send(cmd: String, arg: String) { if (ready) js(cmd, arg) else queue.add(cmd to arg) }
+    private fun send(cmd: String, arg: String) { val h = hold; if (h != null) h.add(cmd to arg) else if (ready) js(cmd, arg) else queue.add(cmd to arg) }
     private fun js(cmd: String, arg: String) {
         web?.evaluateJavascript("window.avatarCommand&&avatarCommand(${JSONObject.quote(cmd)},${JSONObject.quote(arg)})", null)
     }
@@ -290,6 +308,7 @@ object AvatarOverlay {
         main.removeCallbacks(giveUp)
         if (attached) { Diag.add("detach"); main.postDelayed({ HaService.reporter?.invoke() }, 500) }
         deaf(); speaking(false); MicService.end(app)
+        mirroring = false; hold = null
         open = false; keys = false
         if (!attached) return
         attached = false

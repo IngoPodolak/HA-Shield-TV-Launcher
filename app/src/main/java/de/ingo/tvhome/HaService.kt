@@ -112,14 +112,18 @@ class HaService : Service() {
                             JSONObject().put("id", 1).put("type", "subscribe_trigger").put("trigger", trigger).toString()
                         )
                         if (avatar) webSocket.send(
-                            JSONObject().put("id", 2).put("type", "avatar/subscribe").put("display", AvatarOverlay.display(this@HaService)).toString()
+                            JSONObject().put("id", 2).put("type", "avatar/subscribe").put("display", AvatarOverlay.display(this@HaService))
+                                .apply { if (AvatarOverlay.mirrors(this@HaService)) put("mirror", true) }.toString()
                         )
                         // Befehle aus Home Assistant (z. B. Update), Ereignis tv_launcher_command.
                         // Home Assistant verlangt steigende Nummern: daher nach 1 und 2.
                         webSocket.send(JSONObject().put("id", 3).put("type", "subscribe_events").put("event_type", "tv_launcher_command").toString())
                         Thread { report() }.start()
                     }
-                    "result" -> if (msg.optInt("id") == 2) {
+                    // Ältere Avatar-Integration kennt „mirror“ nicht: ohne noch einmal
+                    "result" -> if (msg.optInt("id") == 2 && msg.optJSONObject("error")?.optString("code") == "invalid_format") {
+                        webSocket.send(JSONObject().put("id", 4).put("type", "avatar/subscribe").put("display", AvatarOverlay.display(this@HaService)).toString())
+                    } else if (msg.optInt("id") == 2 || msg.optInt("id") == 4) {
                         Diag.add("avatar/subscribe: " + (if (msg.optBoolean("success")) "ok" else msg.optJSONObject("error")?.toString()))
                         if (msg.optBoolean("success")) AvatarOverlay.status = ""
                         else {
@@ -129,7 +133,7 @@ class HaService : Service() {
                         }
                     }
                     "event" -> if (msg.optInt("id") == 3) command(msg.optJSONObject("event")?.optJSONObject("data"))
-                        else if (msg.optInt("id") == 2) msg.optJSONObject("event")?.let { AvatarOverlay.message(this@HaService, it) }
+                        else if (msg.optInt("id") == 2 || msg.optInt("id") == 4) msg.optJSONObject("event")?.let { AvatarOverlay.message(this@HaService, it) }
                         else handleTrigger(msg.optJSONObject("event"))
                 }
             }
@@ -150,6 +154,8 @@ class HaService : Service() {
             "camera_off", "camera_on" -> { Config.merge(this, JSONObject().put("webcamPause", d.optString("command") == "camera_off")); main.postDelayed({ Thread { report() }.start() }, 1500) }
             // Gesprächsart des Avatars: gleichzeitig (Gemini Live) oder nacheinander
             "talk_live", "talk_normal" -> { Config.merge(this, JSONObject().put("avatarTalk", d.optString("command").removePrefix("talk_"))); main.postDelayed({ Thread { report() }.start() }, 500) }
+            // Selbst auf das Aktivierungswort hören oder das einem Lautsprecher im Raum überlassen
+            "wake_on", "wake_off" -> { Config.merge(this, JSONObject().put("avatarWake", d.optString("command") == "wake_on")); Wake.tick(this); main.postDelayed({ Thread { report() }.start() }, 1500) }
             "check", "log" -> Thread { report() }.start()
         }
     }
