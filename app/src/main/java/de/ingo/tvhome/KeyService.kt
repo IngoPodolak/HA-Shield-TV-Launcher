@@ -35,6 +35,7 @@ class KeyService : AccessibilityService() {
         if (!AvatarOverlay.enabled(this) || !Config.get(this).optBoolean("avatarKey", false)) return false
         if (if (own != 0) code != own else code !in MIC) return false
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            HaService.invite?.invoke()
             val no = AvatarOverlay.talk(this)
             if (no.isNotEmpty()) Overlay.showMessage(this, "Avatar", no, null, 8)
         }

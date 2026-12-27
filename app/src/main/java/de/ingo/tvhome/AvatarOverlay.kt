@@ -72,6 +72,8 @@ object AvatarOverlay {
     /** true, solange der Avatar zu sehen ist und 6 s danach. */
     /** Fenster offen (dann gehört das Mikrofon dem Avatar). */
     fun busy() = attached
+    /** Eigenes Gespräch oder Meldung mit Ton aus dem Fernseher (nicht das Bild zu einem Lautsprecher). */
+    fun speaksHere() = attached && !mirroring || !attached && System.currentTimeMillis() - lastSeen < 2000
     fun shownAt(now: Long) = attached || now - lastSeen < 6000
 
     fun enabled(ctx: Context) = Config.get(ctx).optBoolean("avatarEnabled", false)

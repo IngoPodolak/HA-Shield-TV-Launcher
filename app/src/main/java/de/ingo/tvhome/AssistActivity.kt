@@ -10,6 +10,7 @@ import android.os.Bundle
 class AssistActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        HaService.invite?.invoke()
         val no = AvatarOverlay.talk(this)
         if (no.isNotEmpty()) Overlay.showMessage(this, "Avatar", no, null, 8)
         finish()

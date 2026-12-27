@@ -38,6 +38,9 @@ class HaService : Service() {
         reporter = { Thread { report() }.start() }
         connect()
         Cinema.start(this)
+        Playing.changed = { on -> tell(JSONObject().put("playing", on)) }
+        invite = { if (Playing.now) { Diag.add("Taste: Lautsprecher darf 5 Minuten zuhören"); tell(JSONObject().put("invite", INVITE_S)) } }
+        Playing.start(this)
         Wake.tick(this)
         Webcam.tick(this)
         main.postDelayed(object : Runnable { override fun run() { Webcam.tick(this@HaService); main.postDelayed(this, 10_000) } }, 10_000)
@@ -67,6 +70,15 @@ class HaService : Service() {
             .build()
     }
 
+    /** Nummern für Nachrichten nach dem Anmelden; 1 bis 4 vergibt connect(). */
+    private val number = java.util.concurrent.atomic.AtomicInteger(10)
+    @Volatile private var avatarOk = false
+
+    /** Der Avatar-Integration sagen, ob etwas läuft; eine ältere Version kennt das nicht und lehnt es nur ab. */
+    private fun tell(what: JSONObject) {
+        if (avatarOk) ws?.send(what.put("id", number.incrementAndGet()).put("type", "avatar/playing").toString())
+    }
+
     private fun currentKey(): String {
         val c = Config.get(this)
         return listOf(Config.haUrls(this).joinToString(","), c.optString("haToken"), c.optString("doorbellEntity"),
@@ -83,7 +95,7 @@ class HaService : Service() {
     private fun connect() {
         val gen = ++generation
         ws?.close(1000, null)
-        ws = null
+        ws = null; avatarOk = false
         connectedKey = currentKey()
         val urls = Config.haUrls(this)
         val token = Config.haToken(this)
@@ -125,7 +137,7 @@ class HaService : Service() {
                         webSocket.send(JSONObject().put("id", 4).put("type", "avatar/subscribe").put("display", AvatarOverlay.display(this@HaService)).toString())
                     } else if (msg.optInt("id") == 2 || msg.optInt("id") == 4) {
                         Diag.add("avatar/subscribe: " + (if (msg.optBoolean("success")) "ok" else msg.optJSONObject("error")?.toString()))
-                        if (msg.optBoolean("success")) AvatarOverlay.status = ""
+                        if (msg.optBoolean("success")) { AvatarOverlay.status = ""; avatarOk = true; tell(JSONObject().put("playing", Playing.now)) }
                         else {
                             // Kurz nach einem Neustart von Home Assistant ist die Integration evtl. noch nicht geladen: später neu verbinden
                             AvatarOverlay.status = AvatarOverlay.MISSING
@@ -183,7 +195,7 @@ class HaService : Service() {
             .put("command_event", "tv_launcher_command")
             .put("avatar_status", AvatarOverlay.status)
             .put("mic_used", MicService.used).put("mic_peak", MicService.peak)
-            .put("mic_error", MicService.lastError).put("mic_reopened", MicService.reopened).put("mic_usb", MicService.hasUsb(this)).put("wake", Wake.status)
+            .put("mic_error", MicService.lastError).put("mic_reopened", MicService.reopened).put("mic_usb", MicService.hasUsb(this)).put("wake", Wake.status).put("playing", Playing.now)
             .put("avatar_talk", Config.get(this).optString("avatarTalk", "normal"))
             .put("webcam", Webcam.info(this)).put("load", load())
             .put("log", org.json.JSONArray(Diag.all()))
@@ -255,6 +267,10 @@ class HaService : Service() {
     fun ring() = ringNow(this)
 
     companion object {
+        private const val INVITE_S = 300
+        /** Mikrofontaste gedrückt: Läuft ein Film, darf der Lautsprecher im Raum eine Weile wieder zuhören. */
+        @Volatile var invite: (() -> Unit)? = null
+
         /** Sensor neu melden (z. B. nach einem Gespräch mit dem Avatar). */
         @Volatile var reporter: (() -> Unit)? = null
 
