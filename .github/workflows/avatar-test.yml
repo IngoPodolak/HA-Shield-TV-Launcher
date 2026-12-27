@@ -28,7 +28,7 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk app.apk
       - run: cd avatar/desktop && npm ci --ignore-scripts
       - run: |
-          sed -i "s#^    if (m.type === 'auth') return#    if (m.type === 'avatar/playing') require('fs').appendFileSync('/tmp/playing.log', JSON.stringify(m) + '\\n');\n&#" avatar/desktop/test/fake.js
+          node tools/test/patch_fake.js
           grep -n playing avatar/desktop/test/fake.js; node --check avatar/desktop/test/fake.js
       - run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
